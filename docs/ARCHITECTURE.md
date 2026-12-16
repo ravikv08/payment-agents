@@ -52,6 +52,25 @@ Restart: `resume=True` (or `POST /api/runs/{id}/resume`) reloads the last checkp
 agents are restored, not re-run. Cancellation propagates to every in-flight task. A failed specialist yields a
 `partial` run whose report names what is missing.
 
+## Advanced patterns (Phase 3)
+
+```
+investigator:  metric_daily (confirm) ─► segment_breakdown × ≤4 dims ─► supported? ─► recurse with filter (depth ≤ 3)
+                 └─ budgets: tool calls · wall time · tokens/cost · repeated-query set      └─ leaf: decline code + hour
+                 ─► incident_log (corroborate) ─► findings → episodic memory (prior_unverified on recall)
+
+monitor:       trigger (schedule | batch_landed) ─► state (cursor, paused) ─► window_kpis ─► 5 rules (+ z ≥ 3)
+                 ─► upsert alert (dedup rule|entity|day, idempotent per window) ─► [escalate → investigator] ─► cursor
+```
+
+| Memory kind | Where | Used for | Never used for |
+|---|---|---|---|
+| Working | in-process run state | the current run | anything after the run |
+| Episodic | `episodes`, `findings` (state store) | prior findings as hints, labelled `prior_unverified` | stating numbers |
+| Semantic | metric catalog, decline codes, policies (`memory/store.py`) | definitions, retrieval | financial calculation |
+| Procedural | `PLAYBOOKS` | which dimensions to test, thresholds | — |
+| Checkpoints / monitor state | `checkpoints`, `tasks`, `monitor_state`, `monitor_alerts` | resume, restart recovery | — |
+
 ## Key decisions
 
 1. **Custom state machine over LangGraph.** The graph is small, and we need checkpoint semantics we can test

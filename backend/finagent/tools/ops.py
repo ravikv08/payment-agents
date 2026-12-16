@@ -166,7 +166,7 @@ TS = {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$", "de
 
 
 @tool("window_kpis", "KPIs for a time window vs the same window on each of the prior 7 days: approval rate, decline-91 "
-      "rate, flagged rate, plus approval and decline-91 by wallet and issuer. Used by the monitoring agent each tick.",
+      "and decline-96 rates, flagged rate, overall and by wallet, issuer and processor. Used by the monitoring agent each tick.",
       {"start": TS, "end": TS}, tables=("transactions",))
 async def window_kpis(ctx: ToolContext, a: dict) -> dict:
     from datetime import datetime, timedelta
@@ -180,14 +180,15 @@ async def window_kpis(ctx: ToolContext, a: dict) -> dict:
     for k, (x, y) in enumerate(bs):
         params[f"bs{k}"], params[f"be{k}"] = str(x), str(y)
     q = f"""SELECT CASE WHEN t.txn_ts >= CAST(:s AS TIMESTAMP) THEN 'current' ELSE 'baseline' END AS period,
-              t.wallet, t.issuer_id, COUNT(*) AS n,
+              t.wallet, COALESCE(t.issuer_id, 'none') AS issuer_id, COALESCE(t.processor_id, 'none') AS processor_id, COUNT(*) AS n,
               SUM(CASE WHEN t.status = 'approved' THEN 1 ELSE 0 END) AS approved,
               SUM(CASE WHEN t.decline_code = '91' THEN 1 ELSE 0 END) AS d91,
+              SUM(CASE WHEN t.decline_code = '96' THEN 1 ELSE 0 END) AS d96,
               SUM(CASE WHEN t.model_flagged THEN 1 ELSE 0 END) AS flagged
             FROM {{transactions}} t
             WHERE (t.txn_ts >= CAST(:s AS TIMESTAMP) AND t.txn_ts < CAST(:e AS TIMESTAMP)) OR {base_pred}
-            GROUP BY 1, 2, 3"""
-    rows = await ctx.sql(q, params, max_rows=1000)
+            GROUP BY 1, 2, 3, 4"""
+    rows = await ctx.sql(q, params, max_rows=2000)
 
     def agg(period, key=None):
         out: dict = {}
@@ -195,16 +196,18 @@ async def window_kpis(ctx: ToolContext, a: dict) -> dict:
             if r["period"] != period:
                 continue
             k = r[key] if key else "all"
-            x = out.setdefault(k, {"n": 0, "approved": 0, "d91": 0, "flagged": 0})
-            for f in ("n", "approved", "d91", "flagged"):
+            x = out.setdefault(k, {"n": 0, "approved": 0, "d91": 0, "d96": 0, "flagged": 0})
+            for f in ("n", "approved", "d91", "d96", "flagged"):
                 x[f] += r[f]
         return {k: {"n": v["n"] if period == "current" else round(v["n"] / 7, 1),
                     "approval_rate": _r(v["approved"] / v["n"]) if v["n"] else None,
                     "decline_91_rate": _r(v["d91"] / v["n"]) if v["n"] else None,
+                    "decline_96_rate": _r(v["d96"] / v["n"]) if v["n"] else None,
                     "flagged_rate": _r(v["flagged"] / v["n"]) if v["n"] else None} for k, v in out.items()}
     return {"start": a["start"], "end": a["end"], "current": agg("current").get("all"), "baseline": agg("baseline").get("all"),
             "by_wallet": {"current": agg("current", "wallet"), "baseline": agg("baseline", "wallet")},
-            "by_issuer": {"current": agg("current", "issuer_id"), "baseline": agg("baseline", "issuer_id")}}
+            "by_issuer": {"current": agg("current", "issuer_id"), "baseline": agg("baseline", "issuer_id")},
+            "by_processor": {"current": agg("current", "processor_id"), "baseline": agg("baseline", "processor_id")}}
 
 
 # --------------------------------------------------------------------------- operations evidence

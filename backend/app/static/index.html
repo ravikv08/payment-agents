@@ -74,6 +74,10 @@
     <h2>Examples for 'Ask the agents'</h2>
     <div id="examples"></div>
     <div class="ctl">
+      <label for="pattern">Pattern</label>
+      <select id="pattern"><option value="orchestrator">Orchestrator + specialists</option><option value="single">Single agent</option><option value="investigator">Recursive root-cause investigator</option></select>
+    </div>
+    <div class="ctl">
       <label for="slow">Slow motion (seconds per step): <b id="slowv">0.00</b></label>
       <input id="slow" type="range" min="0" max="3" step="0.25" value="0" />
     </div>
@@ -191,6 +195,12 @@ function showFinal(ev) {
   lastFinal = ev;
   $("answer").innerHTML = esc(ev.answer).split("\n").map(l => l.startsWith("- ") ? `<span class="b">• ${l.slice(2)}</span>` : /^(Recommended actions:|Bottom line:|Caveat:)/.test(l) ? `<b style="display:block;margin-top:8px">${l}</b>` : `<span style="display:block">${l}</span>`).join("");
   if (ev.blocked) { $("conf").textContent = "blocked"; return; }
+  if (ev.pattern === "investigator") {
+    $("conf").textContent = ev.corroborating_incidents?.length ? "corroborated" : ev.confirmed ? "hypothesis" : "no anomaly";
+    $("confl").textContent = `${ev.tool_calls} tool calls · depth ${ev.path.length} · stop: ${ev.stop_reason}`;
+    $("rubric").innerHTML = `<tr><th>Depth</th><th>Split</th><th>Share of drop</th><th>Lift</th></tr>` + ev.path.map(p => `<tr><td>${p.depth}</td><td>${esc(p.dimension)} = ${esc(p.value)}</td><td>${(p.share_of_change*100).toFixed(0)}%</td><td>${p.lift}</td></tr>`).join("");
+    log(`done in ${(ev.latency_ms/1000).toFixed(2)}s · run ${ev.run_id}`); return;
+  }
   $("conf").textContent = Math.round(ev.confidence * 100) + "%"; $("confl").textContent = ev.confidence_label + " confidence";
   $("meter").style.width = (ev.confidence * 100) + "%";
   $("meter").style.background = ev.confidence >= .85 ? "var(--ok)" : ev.confidence >= .65 ? "var(--run)" : "var(--err)";
@@ -212,7 +222,7 @@ function openDrawer(k) {
 async function ask(q) {
   if (!q.trim()) return; $("q").value = q; $("go").disabled = true; reset();
   try {
-    const res = await fetch("/api/ask", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({question:q, pattern:"orchestrator", slow_motion: parseFloat($("slow").value)})});
+    const res = await fetch("/api/ask", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({question:q, pattern:$("pattern").value, slow_motion: parseFloat($("slow").value)})});
     const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
     for (;;) {
       const {value, done} = await reader.read(); if (done) break;

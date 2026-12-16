@@ -40,7 +40,7 @@ AGENT_POLICY: dict[str, dict[str, Any]] = {
     "report": {"tools": [], "blackboard": []},
     "judge": {"tools": [], "blackboard": []},
     # pattern 3: bounded recursive root-cause investigator
-    "investigator": {"tools": ["metric_daily", "segment_breakdown"], "blackboard": []},
+    "investigator": {"tools": ["metric_daily", "segment_breakdown", "incident_log"], "blackboard": [], "max_calls": 24},
     # pattern 4: persistent monitoring agent
     "monitor": {"tools": ["window_kpis"], "blackboard": []},
 }
@@ -116,7 +116,7 @@ class ToolGateway:
                 raise PolicyViolation(f"agent '{agent}' is not entitled to tool '{tool_name}'")
             key = (scope.run_id, agent)
             self._calls[key] = self._calls.get(key, 0) + 1
-            if self._calls[key] > self.s.max_tool_calls_per_agent:
+            if self._calls[key] > AGENT_POLICY[agent].get("max_calls", self.s.max_tool_calls_per_agent):
                 raise PolicyViolation(f"tool-call budget exceeded for '{agent}'")
             tool = TOOLS[tool_name]
             validate_args(tool.input_schema, args)

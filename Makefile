@@ -1,6 +1,6 @@
 PY ?= python
 export MLFLOW_DISABLE_TELEMETRY = true
-.PHONY: data data-1m test eval run docs
+.PHONY: data data-1m test eval eval-monitor run docs
 data:
 	cd backend && $(PY) -m finagent.data.medallion --rows 100000
 data-1m:
@@ -9,6 +9,8 @@ test:
 	cd backend && FINAGENT_TRACING=0 $(PY) -m pytest -q
 eval:
 	cd backend && $(PY) -m evals.run_eval
+eval-monitor:
+	cd backend && FINAGENT_TRACING=0 $(PY) -m evals.monitor_eval
 run:
 	cd backend && $(PY) -m uvicorn app.main:app --port 8000
 docs:

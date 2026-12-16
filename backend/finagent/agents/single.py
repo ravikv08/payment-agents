@@ -94,4 +94,7 @@ async def run_single(question: str, emitter: Emitter | None = None, user: str = 
                 query_ids=[q for e in evidence for q in e["query_ids"]], redactions=redactions)
     await em.node("summary", "done", f"confidence {conf:.0%} ({label})")
     await em.emit("final", **{k: v for k, v in out.items() if k != "findings"})
+    from finagent.memory.store import Memory
+    from finagent.runtime.checkpoints import get_checkpoints
+    Memory(get_checkpoints()).record_episode(run_id, "single", question, out["answer"], [])
     return out

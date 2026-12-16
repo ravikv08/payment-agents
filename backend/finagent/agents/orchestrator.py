@@ -28,6 +28,7 @@ from typing import Any
 
 from finagent import llm
 from finagent.agents.base import AgentResult, Runtime, Task
+from finagent.memory.store import Memory
 from finagent.runtime.checkpoints import get_checkpoints
 from finagent.runtime.graph import Graph
 from finagent.runtime.tasks import RetryPolicy, TaskStore, supervise
@@ -283,6 +284,7 @@ async def run_question(question: str, emitter: Emitter | None = None, user: str 
         conf, label = confidence(rubrics, j, len(plan["agents"]), done)
         status = "completed" if done == len(plan["agents"]) else "partial"
         cp.finish(run_id, status)
+        Memory(cp).record_episode(run_id, "orchestrator", question, answer, [f"agent={a}" for a in plan["agents"]])
         await em.node("orchestrator", "done", f"plan executed ({status})")
         await em.node("summary", "done", f"confidence {conf:.0%} ({label})")
         latency = round(1000 * (time.perf_counter() - t0), 1)

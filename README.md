@@ -6,7 +6,7 @@ for a **hypothetical** push-to-card / account-to-account / card-issuing processo
 > TabaPay is used only as the inspiration for the demo client's business model. This project is not affiliated
 > with, sponsored by, or endorsed by TabaPay, and contains no TabaPay data. All data is generated.
 
-## Status (Phase 2 of 4 done: foundation + orchestration)
+## Status (Phase 3 of 4 done: foundation, orchestration, advanced patterns)
 
 | Area | State | Evidence |
 |---|---|---|
@@ -14,11 +14,14 @@ for a **hypothetical** push-to-card / account-to-account / card-issuing processo
 | Bronze → silver → gold, DQ, idempotency | Done, local (DuckDB) | 14/14 DQ checks pass; 929 replayed events absorbed; 273 late events visible |
 | Governed metric catalog | Done | `backend/finagent/data/metrics.py`, rendered into `docs/DATA_MODEL.md` |
 | Single Transaction Intelligence agent + API | Done, **local stand-in mode** | finds the planted processor outage and cites incident INC-2041 |
-| Verified calculations, authorization, idempotency tests | Done | part of 73 passing tests (`make test`) |
+| Verified calculations, authorization, idempotency tests | Done | part of 90 passing tests (`make test`) |
 | Databricks foundation job + bundle + UC grants | Written, **not yet run** on a workspace | `databricks.yml`, `databricks/jobs/` |
 | Claude mode | Implemented, **not yet run** with a key | `backend/finagent/llm.py` |
 | Multi-agent orchestrator (Phase 2) | Done, local | 6 specialists + report on a checkpointed dependency graph; durable tasks with idempotency, timeout, retry, cancellation, restart recovery |
 | Single vs multi-agent benchmark | Done, local | `python -m evals.benchmark`; results in docs/EVALUATION.md |
+| Recursive root-cause investigator (Phase 3) | Done, local | depth ≤ 3, budgets, repeated-query detection, evidence tree; finds PRC02 (corroborated) and Apple Pay → ISS06 (hypothesis) |
+| Persistent monitor (Phase 3) | Done, local | dedup alerts, pause/resume, restart recovery (`kill -9` tested); recall 3/3 in-scope labels on a 14-day replay |
+| Memory (Phase 3) | Done, local | procedural playbooks, semantic definitions, episodic findings recalled as unverified hints |
 | Run management API | Done | `GET /api/runs`, `GET /api/runs/{id}/tasks`, `POST /api/runs/{id}/cancel`, `POST /api/runs/{id}/resume` |
 
 **Local mode is clearly labelled.** Without Databricks or Claude credentials the app runs on DuckDB with a

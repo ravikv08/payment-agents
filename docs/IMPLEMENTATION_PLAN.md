@@ -33,13 +33,23 @@ Exit criteria: specialists, dependency graph, async; concurrency and failure tes
 Benchmark-driven change: the plain Transactions specialist missed the root causes the single agent found (multi-agent fact
 recall 0.50 on those questions), so it now carries the Transaction Intelligence drill-down. Multi-agent recall went to 1.00.
 
-## Phase 3: Advanced patterns (PRD week 3)
-- Recursive root-cause investigator: max depth 3, tool-call / time / token / cost budgets, repeated-query detection,
-  hypothesis/evidence tree persisted to `agent_findings`.
-- Persistent monitor: scheduled + event-driven rules, checkpoints, deduplicated alerts, pause/resume, restart recovery.
-- Memory: working, episodic (`agent_runs`, `agent_findings`), semantic (metric catalog, policies), procedural
-  (playbooks), checkpoints in Postgres. Vector retrieval only for policy text, never as a calculation source.
-- Tests: restart recovery, recursion termination, stop conditions.
+## Phase 3: Advanced patterns (PRD week 3): **done locally**
+| Deliverable | State |
+|---|---|
+| Recursive root-cause investigator (`agents/investigator.py`): confirm anomaly, test competing splits per level, refine the supported one, depth ≤ 3 | ✅ |
+| Budgets enforced in code: tool calls (20), wall time (30 s), tokens / cost (Claude mode); gateway hard cap 24 calls | ✅ |
+| Repeated-query detection (same tool+args, or same query IDs) | ✅ skipped and counted, never re-spent |
+| Hypothesis / evidence tree with verdicts and query IDs; leaf signature (decline code, hour); incident corroboration | ✅ |
+| Persistent monitor (`agents/monitor.py`): 5 rules, hourly windows vs same hour on prior 7 days, z-score gate | ✅ |
+| Dedup alerts (`rule|entity|day`), occurrences, peak evidence, acknowledge; pause / resume; schedule + event triggers | ✅ |
+| Restart recovery: state in the checkpoint store, cursor written after alerts, replayed window not double-counted | ✅ incl. `kill -9` test |
+| Memory: procedural playbooks, semantic definitions, episodic episodes + findings (recalled as `prior_unverified`), checkpoints, monitor state | ✅ |
+| API: `pattern: "investigator"`, `/api/monitor/{id}` (+ `/advance`, `/pause`, `/resume`, `/alerts/{key}/ack`), `/api/memory/findings` | ✅ |
+| Tests: recursion termination (depth, tool, time budget, repeats), monitor detection, dedup, pause, restart, API | ✅ 17 new, 90 total |
+
+Design choice: verdicts are computed from numbers (share of the drop ≥ 50% and lift ≥ 1.5), not by the model. In
+Claude mode the model only ranks which dimensions to test next (enum-constrained); a cause is called "corroborated"
+only when an independent record (incident log) matches.
 
 ## Phase 4: Readiness (PRD week 4)
 - UI: Next.js + TypeScript with SSE execution graph, slow-motion, pattern selector; the PRD screens.

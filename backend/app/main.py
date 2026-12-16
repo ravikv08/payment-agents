@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import uuid
 from typing import Literal
 from pathlib import Path
@@ -21,6 +22,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from finagent.agents.investigator import investigate
+from finagent.agents.monitor import Monitor
 from finagent.agents.orchestrator import run_question
 from finagent.agents.single import run_single
 from finagent.config import SETTINGS
@@ -44,7 +47,7 @@ app = FastAPI(title="FinAgent Intelligence", version="0.3.0")
 class Ask(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     slow_motion: float = Field(default=0.0, ge=0.0, le=5.0)
-    pattern: Literal["single", "orchestrator"] = "single"
+    pattern: Literal["single", "orchestrator", "investigator"] = "single"
 
 
 def _user(req: Request) -> str:
@@ -84,8 +87,12 @@ async def ask(body: Ask, req: Request) -> StreamingResponse:
 
     async def runner() -> None:
         try:
-            fn = run_single if body.pattern == "single" else run_question
-            await fn(body.question, em, user=user)
+            if body.pattern == "investigator":
+                day = re.search(r"\b(20\d\d-\d\d-\d\d)\b", body.question)
+                await investigate(body.question, day=day.group(1) if day else None, emitter=em, user=user)
+            else:
+                fn = run_single if body.pattern == "single" else run_question
+                await fn(body.question, em, user=user)
         except asyncio.CancelledError:
             await em.emit("error", message="run cancelled")
         except Exception as e:  # noqa: BLE001
@@ -158,3 +165,55 @@ async def resume(run_id: str, req: Request) -> StreamingResponse:
             LIVE.pop(run_id, None)
 
     return StreamingResponse(stream(), media_type="text/event-stream")
+
+
+# --------------------------------------------------------------------------- persistent monitor (pattern 4)
+MON_LOCK = asyncio.Lock()
+
+
+class Advance(BaseModel):
+    up_to: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$")
+    max_ticks: int = Field(default=24, ge=1, le=24 * 31)
+    escalate: bool = False
+
+
+@app.get("/api/monitor/{monitor_id}")
+async def monitor_state(monitor_id: str) -> dict:
+    m = Monitor(monitor_id)
+    return {"state": await m.init(), "alerts": m.alerts()}
+
+
+@app.post("/api/monitor/{monitor_id}/advance")
+async def monitor_advance(monitor_id: str, body: Advance) -> dict:
+    """Event trigger (batch_landed) or manual catch-up. Serialised so two triggers never evaluate the same window at once."""
+    from datetime import datetime
+
+    async with MON_LOCK:
+        m = Monitor(monitor_id)
+        r = await m.run_until(datetime.fromisoformat(body.up_to) if body.up_to else None, max_ticks=body.max_ticks,
+                              escalate=body.escalate)
+    return {"result": r, "alerts": m.alerts()}
+
+
+@app.post("/api/monitor/{monitor_id}/pause")
+async def monitor_pause(monitor_id: str) -> dict:
+    return Monitor(monitor_id).pause()
+
+
+@app.post("/api/monitor/{monitor_id}/resume")
+async def monitor_resume(monitor_id: str) -> dict:
+    return Monitor(monitor_id).resume()
+
+
+@app.post("/api/monitor/{monitor_id}/alerts/{dedup_key}/ack")
+async def monitor_ack(monitor_id: str, dedup_key: str, req: Request) -> dict:
+    Monitor(monitor_id).acknowledge(dedup_key, _user(req))
+    return {"acknowledged": dedup_key}
+
+
+@app.get("/api/memory/findings")
+async def memory_findings(entity: str) -> list[dict]:
+    """Episodic memory lookup. Results are labelled prior_unverified: hints, never a source for numbers."""
+    from finagent.memory.store import Memory
+
+    return Memory(get_checkpoints()).recall(entity, k=10)

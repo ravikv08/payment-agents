@@ -57,9 +57,10 @@ GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_sender_tra
 -- judge: tools none
 -- `finagent-judge-sp`: NO table grants (works only on upstream findings or plans)
 
--- investigator: tools metric_daily, segment_breakdown
+-- investigator: tools metric_daily, segment_breakdown, incident_log
 GRANT USE CATALOG ON CATALOG IDENTIFIER(:catalog) TO `finagent-investigator-sp`;
 GRANT USE SCHEMA ON SCHEMA IDENTIFIER(:catalog || '.' || :schema) TO `finagent-investigator-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.system_incidents') TO `finagent-investigator-sp`;
 GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.transactions') TO `finagent-investigator-sp`;
 
 -- monitor: tools window_kpis

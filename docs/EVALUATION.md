@@ -33,6 +33,19 @@ Environment for all numbers below: cloud dev container, local mode (DuckDB + det
 | Parallel vs sequential, **simulated** 60 ms warehouse round-trip per tool call | 2,216 ms vs 3,247 ms (1.47×). Simulated latency, not a measured warehouse |
 | Cancel and resume over HTTP | cancel marked the in-flight task `cancelled`; resume completed the run without re-running the 4 finished specialists |
 
+## Measured, Phase 3 (`make test`, `python -m evals.monitor_eval`)
+
+| Check | Result |
+|---|---|
+| Test suite | 90 / 90 pass (20 s), 17 new Phase 3 tests |
+| Investigator, "why did approvals drop?" (no day given) | picks 2026-12-14; depth 1: processor PRC02 explains 96% of the drop (lift 3.3); signature decline 96; corroborated by INC-2041. 12 tool calls |
+| Investigator, 2026-12-12 | depth 1 wallet apple_pay (94%), depth 2 issuer ISS06 (97%); signature decline 91 at 13:00 UTC; **not** corroborated, reported as most likely explanation. 16 tool calls |
+| Investigator, normal day (2026-12-10) | stops after 1 call: no material anomaly |
+| Termination | depth cap (forced always-supported splits stop at depth 3), tool budget (4), time budget (0 s), repeated query skipped: all tested |
+| Monitor, 7-day replay (168 hourly windows, 1.0 s) | 9 alerts; recall 2/2 in-scope labels (A1, A10); precision 0.56 all alerts, 1.00 for alerts confirmed in ≥ 2 windows (5) |
+| Monitor, 14-day replay (336 windows, 1.9 s) | 13 alerts; recall 3/3 (A1, A3, A10); precision 0.54 all alerts, 1.00 for confirmed alerts (6) |
+| Restart, `kill -9` after 97 of 168 windows | restart processed the remaining 71; alert set identical to an uninterrupted run (9 alerts, same occurrences and windows) |
+
 ## Limitations (read before quoting the numbers)
 - The benchmark uses the builder's own 13 questions, and the Transactions change was made after seeing them, so the
   multi-agent 1.00 is in-sample. The Phase 4 set (100+ cases, held-out split) is the real test.
@@ -41,3 +54,9 @@ Environment for all numbers below: cloud dev container, local mode (DuckDB + det
 - Databricks jobs, grants and the Apps deployment have not been run against a workspace yet.
 - Grounding checks that numbers appear in tool outputs; it does not prove the interpretation is right. The LLM judge
   and human review cover that in Phase 4.
+- Phase 3 thresholds (investigator share/lift, monitor rules, z ≥ 3) were set by the builder on this dataset; the
+  monitor precision numbers are in-sample. All false positives were single-window alerts; "confirmed" (≥ 2 windows)
+  is a reporting cut, not yet an alert state. Out of scope for hourly rules by design: slow-burn ATO (A2), disputes,
+  settlement, compliance and data-platform anomalies.
+- The investigator's planted anomalies are clean single-cause events. Overlapping causes and Claude-mode ranking are
+  untested.
