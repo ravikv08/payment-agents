@@ -1,4 +1,4 @@
-PY ?= python
+PY ?= $(shell command -v python >/dev/null 2>&1 && echo python || echo python3)
 export MLFLOW_DISABLE_TELEMETRY = true
 .PHONY: data data-1m test eval eval-monitor run docs
 data:

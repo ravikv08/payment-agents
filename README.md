@@ -30,16 +30,19 @@ live integration that has not been run. Credentials will be supplied at the end 
 
 ## Quick start (local mode, no credentials)
 
+Needs Python 3.11+ (`python3 --version`; on macOS: `brew install python@3.12`). Commands only, no inline comments,
+so they paste cleanly into zsh:
+
 ```bash
 cd backend
-python -m venv .venv && . .venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -e ".[dev]"
-make -C .. data          # 100k synthetic transactions -> backend/data/finagent.duckdb (~6 s)
-make -C .. test          # 90 tests
-make -C .. run           # http://localhost:8000
-curl -sN localhost:8000/api/ask -H 'content-type: application/json' \
-     -d '{"question":"Why did our card approval rate drop this week?","pattern":"single"}'
+make -C .. data
+make -C .. test
+make -C .. run
 ```
+Then open http://localhost:8000. `make data` builds 100k synthetic transactions (~6 s); `make test` runs 90 tests.
 
 ## Repository layout
 
