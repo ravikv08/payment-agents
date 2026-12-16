@@ -1,0 +1,56 @@
+# Architecture
+
+FinAgent Intelligence separates **what the model decides** (which question to ask the data next, how to explain it)
+from **what deterministic code guarantees** (who may read what, how every number is computed, what gets recorded).
+
+```
+ Operator ─► FastAPI (SSE) ─► Pattern runner ──────────────────────────────────────────┐
+              │ auth: Databricks Apps identity          │                                │
+              │ input guardrail                          ▼                                │
+              │                          ┌─ Model layer ──────────────────┐              │
+              │                          │ Claude (Messages API, async     │  or labelled │
+              │                          │ tools)  |  local stand-in       │  stand-in    │
+              │                          └──────────────┬──────────────────┘              │
+              │                                         │ tool_use(name, args)            │
+              │                          ┌─ Tool gateway (zero trust, outside the LLM) ─┐ │
+              │                          │ verify scoped token ─ run binding ─ policy   │ │
+              │                          │ args schema ─ call budget ─ timeout          │ │
+              │                          │ sanitize untrusted text ─ audit (hash chain) │ │
+              │                          └──────────────┬──────────────────────────────┘ │
+              │                                         │ templated, parameterised SQL     │
+              │                          ┌─ Data layer ─▼───────────────────────────────┐ │
+              │                          │ DuckDB (local)  |  Databricks SQL warehouse  │ │
+              │                          │ bronze ─► silver ─► gold  (Unity Catalog)     │ │
+              │                          └──────────────────────────────────────────────┘ │
+              │                                                                            │
+              └──────────► Quality: rubric + grounding + judge ─► answer, evidence, confidence
+                           Observability: MLflow traces; audit JSONL + UC agent_audit
+```
+
+## Layers
+
+| Layer | Phase 1 implementation | Scale path |
+|---|---|---|
+| Orchestration | Pattern 1 single agent (`agents/single.py`); Pattern 2 prototype DAG (`agents/orchestrator.py`, `runtime/graph.py`) | Durable DAG with Postgres checkpoints (Phase 2-3) |
+| Memory | Working memory = run findings; audit + checkpoints tables defined | Episodic (agent_runs/findings), semantic (metric catalog, policies), procedural (playbooks) in Phase 3 |
+| Model | `llm.py`: Claude Opus 5.5, adaptive thinking, structured outputs, native async tools, server-side fallbacks | Per-agent effort tuning from eval data |
+| Tools | 21 typed read-only tools; each declares its tables; results carry query IDs + window | Metric views in UC; same contracts |
+| Data | Seeded generator → bronze JSON → silver (typed, dedup) → gold; same SQL locally and on Databricks | 1M locally (39 s measured), 10M via the Databricks job |
+| Evaluation | Deterministic ground truth, grounding check, `mlflow.genai.evaluate` (13 seed cases) | 100+ cases, release gate (Phase 4) |
+| Security | Scoped HMAC tokens, static policy, UC grants per agent principal, sanitizer, redaction, hash-chained audit | Per-agent service principals with OAuth M2M; Lakebase/Postgres state |
+
+## Key decisions
+
+1. **Custom state machine over LangGraph.** The graph is small, and we need checkpoint semantics we can test
+   (restart recovery, idempotent node replays). `runtime/graph.py` is ~70 lines. Revisit if graph complexity grows.
+2. **Single schema with table-level grants (Phase 1).** Bronze, silver and gold live in one UC schema so local and
+   Databricks SQL are identical. Agent principals are granted silver/gold tables only. Phase 4 option: split bronze
+   into its own schema for defence in depth.
+3. **Typed tools, never free-form SQL.** The model chooses tools and enum arguments; SQL text is fixed and reviewed.
+   This is the main control against data exfiltration and prompt injection through the data path.
+4. **Evidence-first answers.** Each tool result is stamped with `query_ids` (stable hash of SQL + params) and the
+   business-time window, recorded in the audit log, and returned with the answer.
+5. **Correlation is not causation.** The single agent tests competing hypotheses (processor vs issuer) and calls a
+   cause "supported" only when an independent record (incident log) corroborates it.
+6. **Labelled local mode.** Stand-in mode exists so the system is testable without credentials; it is reported in
+   `/api/health` and in every answer and is never presented as a model.

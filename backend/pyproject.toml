@@ -1,0 +1,26 @@
+[project]
+name = "finagent-intelligence"
+version = "0.2.0"
+description = "FinAgent Intelligence: governed payments-operations agents on Databricks (synthetic data)"
+requires-python = ">=3.11"
+dependencies = [
+  "anthropic>=2.21",
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+  "duckdb>=1.1",
+  "numpy>=2.0",
+  "pandas>=2.2",
+  "pyarrow>=16",
+  "mlflow-skinny>=3.4",
+]
+
+[project.optional-dependencies]
+databricks = ["databricks-sql-connector>=4.0", "databricks-sdk>=0.40"]
+dev = ["pytest>=8", "playwright>=1.45"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.setuptools.packages.find]
+include = ["finagent*"]

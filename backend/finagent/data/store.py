@@ -1,0 +1,122 @@
+"""Read-only data access. Agents never see this object; only the ToolGateway does.
+
+Local:      DuckDB file produced by finagent.data.generate
+Databricks: Unity Catalog tables via a SQL warehouse (databricks-sql-connector). On Databricks Apps the
+            connection authenticates as the app's service principal (or on-behalf-of the user), so
+            Unity Catalog grants are the hard enforcement layer under the in-app policy.
+"""
+from __future__ import annotations
+
+import asyncio
+import re
+import threading
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any, Protocol
+
+from finagent.config import SETTINGS, Settings
+
+_PARAM = re.compile(r":([a-zA-Z_][a-zA-Z0-9_]*)")
+_WRITE = re.compile(r"\b(insert|update|delete|merge|drop|alter|create|grant|revoke|truncate|copy|call)\b", re.I)
+
+
+def _plain(v: Any) -> Any:
+    if isinstance(v, Decimal):
+        return float(v)
+    if isinstance(v, (datetime, date)):
+        return v.isoformat()
+    return v
+
+
+class DataStore(Protocol):
+    async def query(self, sql: str, params: dict[str, Any], max_rows: int) -> list[dict[str, Any]]: ...
+
+
+class LocalDuckDBStore:
+    def __init__(self, path: str):
+        import duckdb
+
+        self._con = duckdb.connect(path, read_only=True)
+        self._lock = threading.Lock()
+
+    def _run(self, sql: str, params: dict[str, Any], max_rows: int) -> list[dict[str, Any]]:
+        duck_sql = _PARAM.sub(lambda m: f"${m.group(1)}", sql)
+        with self._lock:
+            cur = self._con.cursor()
+            res = cur.execute(duck_sql, params)
+            cols = [d[0] for d in res.description]
+            rows = res.fetchmany(max_rows)
+        return [{c: _plain(v) for c, v in zip(cols, r)} for r in rows]
+
+    async def query(self, sql: str, params: dict[str, Any], max_rows: int) -> list[dict[str, Any]]:
+        if _WRITE.search(sql):
+            raise PermissionError("write statements are not allowed on the agent data path")
+        return await asyncio.to_thread(self._run, sql, params, max_rows)
+
+
+class DatabricksSQLStore:
+    """Unity Catalog via SQL warehouse. Uses native named parameters (:name)."""
+
+    def __init__(self, s: Settings):
+        from databricks import sql as dbsql  # databricks-sql-connector
+        from databricks.sdk.core import Config
+
+        cfg = Config()  # picks up DATABRICKS_HOST + OAuth / app service principal automatically
+        self._connect = lambda: dbsql.connect(
+            server_hostname=cfg.host.replace("https://", ""), http_path=s.databricks_http_path,
+            credentials_provider=lambda: cfg.authenticate)
+
+    def _run(self, sql: str, params: dict[str, Any], max_rows: int) -> list[dict[str, Any]]:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(sql, params)
+            cols = [d[0] for d in cur.description]
+            return [{c: _plain(v) for c, v in zip(cols, r)} for r in cur.fetchmany(max_rows)]
+
+    async def query(self, sql: str, params: dict[str, Any], max_rows: int) -> list[dict[str, Any]]:
+        if _WRITE.search(sql):
+            raise PermissionError("write statements are not allowed on the agent data path")
+        return await asyncio.to_thread(self._run, sql, params, max_rows)
+
+
+class UCAuditSink:
+    """Ships audit records to an append-only Unity Catalog table on a background thread.
+    Separate from the agents' read path; the app principal holds only MODIFY on this one table."""
+
+    def __init__(self, s: Settings):
+        import queue
+
+        self._store = DatabricksSQLStore(s)
+        self._table = f"{s.uc_catalog}.{s.uc_schema}.agent_audit"
+        self._q: "queue.Queue[dict]" = queue.Queue(maxsize=10_000)
+        threading.Thread(target=self._drain, daemon=True).start()
+
+    def __call__(self, rec: dict) -> None:
+        try:
+            self._q.put_nowait(rec)
+        except Exception:  # noqa: BLE001 - never block the request path; local JSONL remains the source of truth
+            pass
+
+    def _drain(self) -> None:
+        import json
+
+        while True:
+            rec = self._q.get()
+            try:
+                with self._store._connect() as conn, conn.cursor() as cur:
+                    cur.execute(f"INSERT INTO {self._table} (ts, event, run_id, agent, payload, prev, hash) "
+                                "VALUES (:ts, :event, :run_id, :agent, :payload, :prev, :hash)",
+                                {"ts": rec["ts"], "event": rec["event"], "run_id": rec.get("run_id"),
+                                 "agent": rec.get("agent"), "payload": json.dumps(rec, default=str),
+                                 "prev": rec["prev"], "hash": rec["hash"]})
+            except Exception:  # noqa: BLE001
+                pass
+
+
+_store: DataStore | None = None
+
+
+def get_store(s: Settings = SETTINGS) -> DataStore:
+    global _store
+    if _store is None:
+        _store = DatabricksSQLStore(s) if s.data_backend == "databricks" else LocalDuckDBStore(s.local_db_path)
+    return _store

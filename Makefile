@@ -1,0 +1,15 @@
+PY ?= python
+export MLFLOW_DISABLE_TELEMETRY = true
+.PHONY: data data-1m test eval run docs
+data:
+	cd backend && $(PY) -m finagent.data.medallion --rows 100000
+data-1m:
+	cd backend && $(PY) -m finagent.data.medallion --rows 1000000 --out data/scale_1m/finagent.duckdb
+test:
+	cd backend && FINAGENT_TRACING=0 $(PY) -m pytest -q
+eval:
+	cd backend && $(PY) -m evals.run_eval
+run:
+	cd backend && $(PY) -m uvicorn app.main:app --port 8000
+docs:
+	cd backend && $(PY) scripts/render_data_model.py

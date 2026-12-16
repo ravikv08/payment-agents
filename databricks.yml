@@ -1,0 +1,84 @@
+# Declarative Automation Bundle for FinAgent Intelligence. NOT yet deployed (no workspace credentials yet).
+#   databricks bundle validate -t dev && databricks bundle deploy -t dev
+#   databricks bundle run finagent_foundation -t dev   # bronze -> silver -> gold + DQ + grants (synthetic data)
+#   databricks bundle run finagent_app -t dev          # FastAPI app (single agent + visualiser)
+bundle:
+  name: finagent-intelligence
+
+variables:
+  catalog:
+    default: finagent_poc
+  schema:
+    default: payments
+  rows:
+    default: "100000"
+  warehouse_id:
+    description: SQL warehouse the app and the agents query through
+  secret_scope:
+    default: finagent
+
+sync:
+  exclude:
+    - backend/data/**
+    - "**/__pycache__/**"
+    - .venv/**
+    - mlruns/**
+
+resources:
+  jobs:
+    finagent_foundation:
+      name: finagent-foundation-${bundle.target}
+      tasks:
+        - task_key: land_bronze
+          spark_python_task:
+            python_file: databricks/jobs/01_land_bronze.py
+            parameters: ["--catalog", "${var.catalog}", "--schema", "${var.schema}", "--rows", "${var.rows}"]
+          environment_key: default
+        - task_key: build_silver_gold
+          depends_on: [{task_key: land_bronze}]
+          spark_python_task:
+            python_file: databricks/jobs/02_build_silver_gold.py
+            parameters: ["--catalog", "${var.catalog}", "--schema", "${var.schema}"]
+          environment_key: default
+        - task_key: grants
+          depends_on: [{task_key: build_silver_gold}]
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: databricks/sql/grants.sql
+            parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies: ["numpy>=1.26", "pandas>=2.1"]
+
+  apps:
+    finagent_app:
+      name: finagent-intelligence-${bundle.target}
+      description: FinAgent Intelligence (synthetic payments data; demo client is hypothetical)
+      source_code_path: ./backend
+      resources:
+        - name: sql-warehouse
+          sql_warehouse:
+            id: ${var.warehouse_id}
+            permission: CAN_USE
+        - name: anthropic-key
+          secret:
+            scope: ${var.secret_scope}
+            key: anthropic_api_key
+            permission: READ
+        - name: token-secret
+          secret:
+            scope: ${var.secret_scope}
+            key: agent_token_hmac
+            permission: READ
+
+targets:
+  dev:
+    mode: development
+    default: true
+  prod:
+    mode: production

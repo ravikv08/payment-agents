@@ -1,0 +1,64 @@
+"""Runtime configuration. Everything is env-driven so the same code runs locally and as a Databricks App."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _env(name: str, default: str = "") -> str:
+    return os.environ.get(name, default).strip()
+
+
+@dataclass(frozen=True)
+class Settings:
+    # ---- data plane -------------------------------------------------------
+    data_backend: str = field(default_factory=lambda: _env("FINAGENT_DATA_BACKEND", "local"))  # local | databricks
+    local_db_path: str = field(default_factory=lambda: _env("FINAGENT_LOCAL_DB", str(ROOT / "data" / "finagent.duckdb")))
+    uc_catalog: str = field(default_factory=lambda: _env("FINAGENT_CATALOG", "finagent_poc"))
+    uc_schema: str = field(default_factory=lambda: _env("FINAGENT_SCHEMA", "payments"))
+    databricks_host: str = field(default_factory=lambda: _env("DATABRICKS_HOST"))
+    databricks_http_path: str = field(default_factory=lambda: _env("DATABRICKS_WAREHOUSE_HTTP_PATH") or (
+        f"/sql/1.0/warehouses/{_env('DATABRICKS_WAREHOUSE_ID')}" if _env("DATABRICKS_WAREHOUSE_ID") else ""))
+
+    # ---- model plane ------------------------------------------------------
+    llm_provider: str = field(default_factory=lambda: _env("FINAGENT_LLM", "auto"))  # auto | anthropic | standin
+    orchestrator_model: str = field(default_factory=lambda: _env("FINAGENT_ORCHESTRATOR_MODEL", "claude-opus-5-5"))
+    worker_model: str = field(default_factory=lambda: _env("FINAGENT_WORKER_MODEL", "claude-opus-5-5"))
+    judge_model: str = field(default_factory=lambda: _env("FINAGENT_JUDGE_MODEL", "claude-opus-5-5"))
+    worker_effort: str = field(default_factory=lambda: _env("FINAGENT_WORKER_EFFORT", "medium"))
+
+    # ---- security plane ---------------------------------------------------
+    token_secret: str = field(default_factory=lambda: _env("FINAGENT_TOKEN_SECRET", "dev-only-rotate-me"))
+    token_ttl_seconds: int = field(default_factory=lambda: int(_env("FINAGENT_TOKEN_TTL", "300")))
+    audit_log_path: str = field(default_factory=lambda: _env("FINAGENT_AUDIT_LOG", str(ROOT / "data" / "audit.jsonl")))
+    max_tool_calls_per_agent: int = field(default_factory=lambda: int(_env("FINAGENT_MAX_TOOL_CALLS", "8")))
+    max_rows_per_tool: int = 200
+
+    # ---- observability ----------------------------------------------------
+    mlflow_experiment: str = field(default_factory=lambda: _env("MLFLOW_EXPERIMENT_NAME", "finagent-poc"))
+    tracing: bool = field(default_factory=lambda: _env("FINAGENT_TRACING", "1") == "1")
+
+    def table(self, name: str) -> str:
+        if self.data_backend == "databricks":
+            return f"{self.uc_catalog}.{self.uc_schema}.{name}"
+        return name
+
+    @property
+    def resolved_llm(self) -> str:
+        if self.llm_provider != "auto":
+            return self.llm_provider
+        if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
+            return "anthropic"
+        return "standin"
+
+
+    def check_production_safety(self) -> None:
+        """Refuse to start against a real workspace with development secrets."""
+        if self.data_backend == "databricks" and self.token_secret == "dev-only-rotate-me":
+            raise RuntimeError("FINAGENT_TOKEN_SECRET must be set from a secret scope when FINAGENT_DATA_BACKEND=databricks")
+
+
+SETTINGS = Settings()

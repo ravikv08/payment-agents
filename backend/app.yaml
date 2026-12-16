@@ -1,0 +1,23 @@
+# Databricks App runtime config (source_code_path: ./backend). Resources come from databricks.yml via valueFrom.
+command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+env:
+  - name: FINAGENT_DATA_BACKEND
+    value: databricks
+  - name: FINAGENT_CATALOG
+    value: finagent_poc
+  - name: FINAGENT_SCHEMA
+    value: payments
+  - name: DATABRICKS_WAREHOUSE_ID
+    valueFrom: sql-warehouse
+  - name: ANTHROPIC_API_KEY          # remove to run the labelled local stand-in instead of Claude
+    valueFrom: anthropic-key
+  - name: FINAGENT_TOKEN_SECRET      # HMAC key for per-agent scoped tokens; rotate via the secret scope
+    valueFrom: token-secret
+  - name: FINAGENT_AUDIT_LOG
+    value: /tmp/finagent_audit.jsonl  # local copy; durable copy goes to <catalog>.<schema>.agent_audit
+  - name: MLFLOW_TRACKING_URI
+    value: databricks
+  - name: MLFLOW_EXPERIMENT_NAME
+    value: /Shared/finagent-intelligence
+  - name: MLFLOW_DISABLE_TELEMETRY
+    value: "true"

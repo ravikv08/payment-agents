@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PayAgents PoC: multi-agent payments operations</title>
+<style>
+  :root {
+    --bg: #f4f4f2; --panel: #ffffff; --ink: #1d1d1f; --muted: #6e6e73; --line: #c9c9cc; --soft: #e9e9ec;
+    --run: #b7791f; --run-bg: #fff7e6; --ok: #1f7a4d; --ok-bg: #eaf7ef; --err: #b42318; --err-bg: #fdecea;
+    --accent: #3b5bdb;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  .shell { display: grid; grid-template-columns: 300px 1fr; min-height: 100vh; }
+  aside { background: #ececee; border-right: 1px solid var(--soft); padding: 20px 18px; position: sticky; top: 0; height: 100vh; overflow: auto; }
+  aside h2 { font-size: 15px; margin: 4px 0 12px; }
+  .ex { display: block; width: 100%; text-align: left; background: var(--panel); border: 1px solid var(--soft); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; font: inherit; font-size: 14.5px; cursor: pointer; color: var(--ink); }
+  .ex:hover { border-color: var(--accent); }
+  .ctl { margin-top: 18px; color: var(--muted); font-size: 13px; }
+  .ctl input[type=range] { width: 100%; }
+  .meta { margin-top: 18px; font-size: 12.5px; color: var(--muted); }
+  .meta a { color: var(--accent); }
+  .banner { font-size: 12px; color: #7a5b00; background: #fff6d6; border: 1px solid #f1e2a6; border-radius: 8px; padding: 8px 10px; margin-top: 16px; }
+  main { padding: 18px 26px 40px; }
+  form { display: flex; gap: 10px; margin-bottom: 14px; }
+  form input { flex: 1; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); font: inherit; font-size: 15px; background: var(--panel); }
+  form button { padding: 0 20px; border-radius: 12px; border: 0; background: var(--ink); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  form button:disabled { opacity: .5; cursor: default; }
+  .stage-wrap { width: 100%; overflow: hidden; }
+  .stage { position: relative; width: 980px; height: 830px; transform-origin: 0 0; }
+  svg.edges { position: absolute; inset: 0; width: 980px; height: 830px; pointer-events: none; }
+  .edge { fill: none; stroke: #8e8e93; stroke-width: 1.6; }
+  .edge.dash { stroke-dasharray: 4 5; }
+  .edge.live { stroke: var(--ok); stroke-width: 2.2; }
+  .elabel { font-size: 12.5px; fill: var(--muted); }
+  .node { position: absolute; background: var(--panel); border: 1.5px solid var(--line); border-radius: 16px; padding: 10px 12px; text-align: center; box-shadow: 0 1px 2px rgba(0,0,0,.04); transition: border-color .25s, background .25s, opacity .25s; cursor: pointer; overflow: hidden; }
+  .node h3 { margin: 0; font-size: 16px; }
+  .chip { display: inline-block; margin-top: 4px; font-size: 11px; letter-spacing: .12em; font-weight: 700; color: var(--muted); }
+  .node .detail { font-size: 12.5px; color: #3a3a3c; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .node .tools { font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); margin-top: 4px; text-align: left; max-height: 30px; overflow: hidden; white-space: pre; }
+  .node.running { border-color: var(--run); background: var(--run-bg); animation: pulse 1.2s ease-in-out infinite; }
+  .node.running .chip { color: var(--run); }
+  .node.waiting2 .chip { color: var(--accent); }
+  .node.done { border-color: var(--ok); background: var(--ok-bg); }
+  .node.done .chip { color: var(--ok); }
+  .node.error { border-color: var(--err); background: var(--err-bg); }
+  .node.error .chip { color: var(--err); }
+  .node.skipped { opacity: .4; border-style: dashed; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(183,121,31,.12); } }
+  .qbox { position: absolute; border: 1.5px solid var(--line); border-radius: 18px; background: rgba(255,255,255,.35); }
+  .qbox span { position: absolute; left: 22px; top: 12px; font-size: 12px; letter-spacing: .14em; font-weight: 700; color: var(--muted); }
+  .result { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; margin-top: 8px; }
+  .card { background: var(--panel); border: 1px solid var(--soft); border-radius: 14px; padding: 16px 18px; }
+  .card h4 { margin: 0 0 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  #answer { font-size: 14px; }
+  #answer .b { display: block; padding-left: 14px; text-indent: -10px; margin: 3px 0; }
+  .conf { display: flex; align-items: baseline; gap: 10px; }
+  .conf .big { font-size: 34px; font-weight: 700; }
+  .meter { height: 8px; background: var(--soft); border-radius: 6px; overflow: hidden; margin: 6px 0 12px; }
+  .meter i { display: block; height: 100%; background: var(--ok); width: 0; transition: width .6s; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  td, th { padding: 4px 6px; border-bottom: 1px solid var(--soft); text-align: left; }
+  #log { font: 12px/1.5 ui-monospace, Menlo, monospace; max-height: 260px; overflow: auto; white-space: pre-wrap; color: #3a3a3c; }
+  .drawer { position: fixed; right: 0; top: 0; bottom: 0; width: 460px; background: var(--panel); border-left: 1px solid var(--soft); box-shadow: -8px 0 24px rgba(0,0,0,.06); padding: 20px; overflow: auto; transform: translateX(100%); transition: transform .25s; z-index: 5; }
+  .drawer.open { transform: none; }
+  .drawer pre { white-space: pre-wrap; font-size: 12px; background: #f7f7f8; padding: 10px; border-radius: 8px; }
+  .x { float: right; cursor: pointer; border: 0; background: none; font-size: 20px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside>
+    <h2>Examples for 'Ask the agents'</h2>
+    <div id="examples"></div>
+    <div class="ctl">
+      <label for="slow">Slow motion (seconds per step): <b id="slowv">0.00</b></label>
+      <input id="slow" type="range" min="0" max="3" step="0.25" value="0" />
+    </div>
+    <div class="meta">
+      API: <a id="api" href="/api/health" target="_blank"></a><br />
+      Model: <span id="llm">…</span> · Data: <span id="backend">…</span><br />
+      <a href="/api/audit" target="_blank">Audit log (hash-chained)</a>
+    </div>
+    <div class="banner">Synthetic demo data modelled on a push-to-card / A2A / card-issuing processor. Not real client data and not affiliated with any processor's brand.</div>
+  </aside>
+  <main>
+    <form id="ask"><input id="q" placeholder="Ask the agents about volume, fraud, chargebacks…" autocomplete="off" /><button id="go">Ask</button></form>
+    <div class="stage-wrap" id="wrap"><div class="stage" id="stage">
+      <svg class="edges" id="edges" viewBox="0 0 980 830">
+        <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8e8e93"/></marker>
+        <marker id="arrg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f7a4d"/></marker></defs>
+      </svg>
+      <div class="qbox" style="left:20px;top:540px;width:940px;height:160px"><span>QUALITY REVIEW</span></div>
+    </div></div>
+    <div class="result">
+      <div class="card"><h4>Summary to user</h4><div id="answer">Pick an example or ask a question.</div></div>
+      <div>
+        <div class="card"><h4>Confidence</h4>
+          <div class="conf"><span class="big" id="conf">–</span><span id="confl"></span></div>
+          <div class="meter"><i id="meter"></i></div>
+          <div id="judge" style="font-size:13px;color:#3a3a3c"></div>
+          <table id="rubric" style="margin-top:10px"></table>
+        </div>
+        <div class="card" style="margin-top:16px"><h4>Event stream</h4><div id="log"></div></div>
+      </div>
+    </div>
+  </main>
+</div>
+<div class="drawer" id="drawer"><button class="x" onclick="drawer.classList.remove('open')">×</button><div id="dbody"></div></div>
+<script>
+const NODES = {
+  user:          {x:390, y:8,   w:200, h:78,  title:"User", sub:"asks a question"},
+  orchestrator:  {x:330, y:118, w:320, h:92,  title:"Orchestrator (leader)", sub:"plans, delegates, summarises"},
+  transactions:  {x:20,  y:262, w:270, h:110, title:"Transactions Agent", sub:""},
+  fraud:         {x:355, y:262, w:270, h:110, title:"Fraud Agent", sub:""},
+  chargeback:    {x:690, y:262, w:270, h:110, title:"Chargeback Agent", sub:""},
+  data_analysis: {x:470, y:420, w:330, h:92,  title:"Data Analysis Agent", sub:"starts after Fraud and Chargeback"},
+  rubric:        {x:70,  y:582, w:380, h:96,  title:"Rubric evaluator", sub:"scores each result, automated checks"},
+  judge:         {x:540, y:582, w:380, h:96,  title:"Judge", sub:"LLM or stand-in: relevance, clarity, honesty"},
+  summary:       {x:290, y:732, w:400, h:86,  title:"Summary to user", sub:"answer plus confidence"},
+};
+const EDGES = [
+  ["user","orchestrator","M490,86 L490,116","request",500,106,false],
+  ["orchestrator","transactions","M490,210 L490,236 L155,236 L155,260","tasks, in parallel",505,230,false],
+  ["orchestrator","fraud","M490,236 L490,260","",0,0,false],
+  ["orchestrator","chargeback","M490,236 L825,236 L825,260","",0,0,false],
+  ["fraud","data_analysis","M560,372 L560,396 L635,396 L635,418","findings",645,410,true],
+  ["chargeback","data_analysis","M825,372 L825,396 L635,396","",0,0,true],
+  ["transactions","rubric","M155,372 L155,538","",0,0,true],
+  ["fraud","rubric","M420,372 L420,538","",0,0,true],
+  ["data_analysis","rubric","M635,512 L635,538","results",645,530,true],
+  ["chargeback","rubric","M930,372 L930,538","",0,0,true],
+  ["rubric","judge","M450,630 L538,630","review",470,620,false],
+  ["judge","summary","M490,700 L490,730","",0,0,false],
+];
+const $ = (id) => document.getElementById(id);
+const stage = $("stage"), svg = $("edges"), drawer = $("drawer");
+const state = {}; let t0 = 0; let lastFinal = null;
+
+for (const [k, n] of Object.entries(NODES)) {
+  const d = document.createElement("div");
+  d.className = "node"; d.id = "n-" + k;
+  Object.assign(d.style, {left:n.x+"px", top:n.y+"px", width:n.w+"px", height:n.h+"px"});
+  d.innerHTML = `<h3>${n.title}</h3><div class="chip">WAITING</div><div class="detail">${n.sub}</div><div class="tools"></div>`;
+  d.onclick = () => openDrawer(k);
+  stage.appendChild(d);
+}
+EDGES.forEach(([a,b,path,label,lx,ly,dash], i) => {
+  const p = document.createElementNS("http://www.w3.org/2000/svg","path");
+  p.setAttribute("d", path); p.setAttribute("class", "edge" + (dash ? " dash" : "")); p.id = "e"+i;
+  p.setAttribute("marker-end", "url(#arr)"); svg.appendChild(p);
+  if (label) { const t = document.createElementNS("http://www.w3.org/2000/svg","text"); t.setAttribute("x",lx); t.setAttribute("y",ly); t.setAttribute("class","elabel"); t.textContent = label; svg.appendChild(t); }
+});
+function fit() { const w = $("wrap").clientWidth; const s = Math.min(1, w / 980); stage.style.transform = `scale(${s})`; $("wrap").style.height = (830 * s) + "px"; }
+addEventListener("resize", fit); fit();
+
+function reset() {
+  for (const k of Object.keys(NODES)) { setNode(k, "waiting", NODES[k].sub); state[k] = {status:"waiting", tools:[], summary:""}; document.querySelector(`#n-${k} .tools`).textContent = ""; }
+  EDGES.forEach((_, i) => { const e = $("e"+i); e.classList.remove("live"); e.setAttribute("marker-end","url(#arr)"); });
+  $("answer").textContent = "Working…"; $("conf").textContent = "–"; $("confl").textContent = ""; $("meter").style.width = "0";
+  $("judge").textContent = ""; $("rubric").innerHTML = ""; $("log").textContent = ""; t0 = performance.now();
+}
+function setNode(k, status, detail) {
+  const d = $("n-" + k); if (!d) return;
+  d.className = "node " + (status === "waiting" ? "" : status === "waiting_dep" ? "waiting2" : status);
+  d.querySelector(".chip").textContent = status === "waiting_dep" ? "WAITING ON DEPENDENCIES" : status.toUpperCase();
+  if (detail) d.querySelector(".detail").textContent = detail;
+  if (status === "done") EDGES.forEach(([a,,,,,,], i) => { if (a === k) { const e = $("e"+i); e.classList.add("live"); e.setAttribute("marker-end","url(#arrg)"); } });
+}
+function log(s) { const el = $("log"); el.textContent += `${((performance.now()-t0)/1000).toFixed(2).padStart(6)}s  ${s}\n`; el.scrollTop = el.scrollHeight; }
+function addTool(k, s) { const st = state[k]; if (!st) return; st.tools.push(s); document.querySelector(`#n-${k} .tools`).textContent = st.tools.slice(-2).join("\n"); }
+
+function handle(ev) {
+  switch (ev.kind) {
+    case "node": {
+      const status = ev.status === "waiting" ? "waiting_dep" : ev.status;
+      setNode(ev.node, status, ev.detail); state[ev.node] = {...state[ev.node], status, summary: ev.summary || state[ev.node]?.summary, extra: ev};
+      log(`${ev.node.padEnd(13)} ${ev.status.toUpperCase().padEnd(8)} ${ev.detail || ""}`); break; }
+    case "plan": log(`plan → ${ev.agents.join(", ")} | ${ev.days}d | wallet=${ev.wallet} | ${ev.rationale}`); state.orchestrator.plan = ev; break;
+    case "tool_call": addTool(ev.node, `→ ${ev.tool}`); log(`${ev.node.padEnd(13)} call ${ev.tool} ${JSON.stringify(ev.args)}`); break;
+    case "tool_async": addTool(ev.node, `⧗ ${ev.tool} (background)`); log(`${ev.node.padEnd(13)} async ${ev.tool} → running in background`); break;
+    case "waiting": log(`${ev.node.padEnd(13)} waiting on ${ev.jobs} background job(s)`); break;
+    case "tool_result": addTool(ev.node, `✓ ${ev.tool}`); log(`${ev.node.padEnd(13)} result ${ev.tool}: ${ev.preview}`); break;
+    case "final": showFinal(ev); break;
+    case "error": $("answer").textContent = "Error: " + ev.message; log("ERROR " + ev.message); break;
+  }
+}
+function esc(s) { return String(s).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
+function showFinal(ev) {
+  lastFinal = ev;
+  $("answer").innerHTML = esc(ev.answer).split("\n").map(l => l.startsWith("- ") ? `<span class="b">• ${l.slice(2)}</span>` : /^(Recommended actions:|Bottom line:|Caveat:)/.test(l) ? `<b style="display:block;margin-top:8px">${l}</b>` : `<span style="display:block">${l}</span>`).join("");
+  if (ev.blocked) { $("conf").textContent = "blocked"; return; }
+  $("conf").textContent = Math.round(ev.confidence * 100) + "%"; $("confl").textContent = ev.confidence_label + " confidence";
+  $("meter").style.width = (ev.confidence * 100) + "%";
+  $("meter").style.background = ev.confidence >= .85 ? "var(--ok)" : ev.confidence >= .65 ? "var(--run)" : "var(--err)";
+  const j = ev.judge; $("judge").innerHTML = `Judge (${j.mode}): relevance <b>${j.relevance}</b>/5 · clarity <b>${j.clarity}</b>/5 · honesty <b>${j.honesty}</b>/5<br><span style="color:var(--muted)">${esc(j.rationale)}</span>`;
+  const rows = Object.entries(ev.rubric).map(([a, r]) => `<tr><td>${a}</td><td>${r.score.toFixed(2)}</td><td>${(r.grounded_numbers*100).toFixed(0)}%</td><td>${r.ungrounded.length ? esc(r.ungrounded.join(", ")) : "–"}</td></tr>`).join("");
+  $("rubric").innerHTML = `<tr><th>Result</th><th>Rubric</th><th>Grounded</th><th>Ungrounded numbers</th></tr>${rows}`;
+  log(`done in ${(ev.latency_ms/1000).toFixed(2)}s · run ${ev.run_id}${ev.trace_id ? " · trace " + ev.trace_id : ""}`);
+}
+function openDrawer(k) {
+  const st = state[k] || {}; const a = lastFinal?.agents?.[k];
+  let body = `<h3>${NODES[k].title}</h3><p>Status: <b>${st.status || "waiting"}</b></p>`;
+  if (k === "orchestrator" && st.plan) body += `<h4>Plan</h4><pre>${esc(JSON.stringify(st.plan, null, 2))}</pre>`;
+  if (st.summary) body += `<h4>Findings</h4><pre>${esc(st.summary)}</pre>`;
+  if (a) body += `<h4>Tool calls (via zero-trust gateway)</h4><pre>${esc(JSON.stringify(a.tool_calls, null, 2))}</pre><p>Latency ${a.latency_ms} ms · denied calls ${a.denied_calls} · mode ${a.mode}</p>`;
+  if (k === "rubric" && lastFinal) body += `<pre>${esc(JSON.stringify(lastFinal.rubric, null, 2))}</pre>`;
+  if (k === "judge" && lastFinal) body += `<pre>${esc(JSON.stringify(lastFinal.judge, null, 2))}</pre>`;
+  $("dbody").innerHTML = body; drawer.classList.add("open");
+}
+async function ask(q) {
+  if (!q.trim()) return; $("q").value = q; $("go").disabled = true; reset();
+  try {
+    const res = await fetch("/api/ask", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({question:q, pattern:"orchestrator", slow_motion: parseFloat($("slow").value)})});
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const {value, done} = await reader.read(); if (done) break;
+      buf += dec.decode(value, {stream:true}); let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) { const chunk = buf.slice(0, i); buf = buf.slice(i + 2); if (chunk.startsWith("data: ")) handle(JSON.parse(chunk.slice(6))); }
+    }
+  } catch (e) { $("answer").textContent = "Error: " + e; }
+  $("go").disabled = false;
+}
+$("ask").onsubmit = (e) => { e.preventDefault(); ask($("q").value); };
+$("slow").oninput = () => $("slowv").textContent = parseFloat($("slow").value).toFixed(2);
+$("api").textContent = location.origin;
+fetch("/api/examples").then(r => r.json()).then(xs => xs.forEach(x => { const b = document.createElement("button"); b.className = "ex"; b.textContent = x; b.onclick = () => ask(x); $("examples").appendChild(b); }));
+fetch("/api/health").then(r => r.json()).then(h => { $("llm").textContent = h.llm === "anthropic" ? "Claude" : "stand-in (no API key)"; $("backend").textContent = h.data_backend === "databricks" ? "Unity Catalog" : "local DuckDB"; });
+reset(); $("answer").textContent = "Pick an example or ask a question.";
+</script>
+</body>
+</html>
