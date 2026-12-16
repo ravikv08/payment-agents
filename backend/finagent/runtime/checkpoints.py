@@ -29,6 +29,8 @@ class CheckpointStore(Protocol):
     def latest(self, run_id: str) -> dict | None: ...
     def run_info(self, run_id: str) -> dict | None: ...
     def list_runs(self, limit: int = 20) -> list[dict]: ...
+    def append_event(self, run_id: str, seq: int, ev: dict) -> None: ...
+    def events(self, run_id: str) -> list[dict]: ...
     def save_monitor(self, monitor_id: str, state: dict) -> None: ...
     def load_monitor(self, monitor_id: str) -> dict | None: ...
 
@@ -38,6 +40,8 @@ DDL = [
          created_at DOUBLE PRECISION, updated_at DOUBLE PRECISION)""",
     """CREATE TABLE IF NOT EXISTS checkpoints (run_id TEXT, seq INTEGER, node TEXT, state_json TEXT,
          created_at DOUBLE PRECISION, PRIMARY KEY (run_id, seq))""",
+    """CREATE TABLE IF NOT EXISTS run_events (run_id TEXT, seq INTEGER, kind TEXT, event_json TEXT,
+         PRIMARY KEY (run_id, seq))""",
     """CREATE TABLE IF NOT EXISTS monitor_state (monitor_id TEXT PRIMARY KEY, state_json TEXT, updated_at DOUBLE PRECISION)""",
 ]
 
@@ -77,6 +81,15 @@ class _SQLBase:
         rows = self._exec(self._q("SELECT run_id, pattern, question, status, created_at, updated_at FROM runs ORDER BY created_at DESC LIMIT ?"),
                           (limit,), True)
         return [dict(zip(["run_id", "pattern", "question", "status", "created_at", "updated_at"], r)) for r in rows]
+
+    def append_event(self, run_id, seq, ev):
+        """Durable execution log: every event the UI saw, in order, for exact replay (no re-execution)."""
+        self._exec(self._q("INSERT INTO run_events VALUES (?, ?, ?, ?) ON CONFLICT (run_id, seq) DO NOTHING"),
+                   (run_id, seq, ev.get("kind"), json.dumps(ev, default=str)))
+
+    def events(self, run_id):
+        rows = self._exec(self._q("SELECT event_json FROM run_events WHERE run_id = ? ORDER BY seq"), (run_id,), True)
+        return [json.loads(r[0]) for r in rows]
 
     def save_monitor(self, monitor_id, state):
         self._exec(self._q("INSERT INTO monitor_state VALUES (?, ?, ?) ON CONFLICT (monitor_id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at"),

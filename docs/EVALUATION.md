@@ -71,3 +71,58 @@ Environment for all numbers below: cloud dev container, local mode (DuckDB + det
 | UI | all 11 routes render with no console errors in light and dark; alert → recursive investigation and Agent Studio flows run end to end | Playwright screenshots |
 
 Not yet measured: the 100+ case labelled benchmark, latency and cost with Claude, human-correction rate.
+
+## Measured, Phase 4e: agent review and routing (2026-12-16, local mode, deterministic stand-in)
+
+### Routing
+Command: `python -m evals.routing_eval --e2e 10`. Labels are builder-written.
+
+| Split | n | Exact agent set | Precision | Recall | Agents per question (expected) |
+|---|---|---|---|---|---|
+| dev (in-sample for the keyword router) | 30 | 1.00 | 1.00 | 1.00 | 1.87 (1.87) |
+| paraphrase (avoids trigger words) | 12 | **0.33** | **0.39** | **0.64** | 3.00 (1.83) |
+| all | 42 | 0.81 | 0.76 | 0.90 | 2.19 (1.86) |
+
+Calling every specialist would use 8 agents per question.
+
+**The keyword router is brittle on paraphrases.** It falls back to a 4-agent default and over-calls. This is the gap
+the Claude planner is meant to close. It has not been measured yet: no API key yet.
+
+### End to end (10 dev questions)
+- 10/10 completed.
+- 10/10 summaries fully grounded (every number traced to a tool result).
+- Latency: p50 0.10 s, max 2.08 s. Runs that include the fraud deep scan take about 2 s.
+- Tool calls: 8.0 per question on average, versus 26 for the full 8-agent report.
+- Cost: n/a (no model calls in local mode).
+
+### Correctness tests (`tests/test_agent_architecture.py`, 21 tests; full suite 128/128 pass)
+
+New financial calculations are recomputed independently from Silver with pandas, and all match exactly:
+- revenue, net revenue, net margin and approval for the current and prior windows (7 and 30 days);
+- merchant net-revenue ranking, lowest-margin ranking and negative-margin count;
+- network approval rate and change, and processor 96-decline rate;
+- the planted PRC02 outage is the largest processor drop.
+
+A bug was found and fixed while writing these tests. The merchant ranking first ranked a row-capped, unordered
+result (200-row tool cap) in Python, so the parallel and sequential runs disagreed. Ranking is now done in SQL.
+
+Other checks:
+- **Least privilege:** 4 cross-agent denial cases; out-of-enum arguments are rejected.
+- **Routing rules:** enforced in code even when the plan over-selects (simulated LLM plan). Every agent is either
+  run or skipped with a reason.
+- **Execution order:** across a full report, no node started before its dependencies finished, and no skipped node ran.
+- **Failure handling:** a failing specialist gives a `partial` run. The other agents and the report complete, and
+  the answer says what is missing.
+- **Policy review states:** pass, fail (PAN, autonomous-action claim, real company name, missing evidence) and
+  needs_review (SAR referral).
+- **Recursion termination:**
+  - every hypothesis reaches a terminal verdict;
+  - depth stays at or below 3 and tool calls stay within budget;
+  - a 3-call budget stops with a budget reason;
+  - the hypothesis tree is connected.
+- **Durable replay:** the recorded event count matches the live stream. Sequence numbers run 0..n-1. Bad and unknown
+  run ids are rejected with 400 and 404.
+
+### Not yet measured
+- The Claude planner's routing accuracy, cost and latency.
+- Databricks SQL warehouse latency. Credentials have not arrived.

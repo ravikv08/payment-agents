@@ -1,4 +1,4 @@
-"""The four specialists. Each = mission prompt (Claude mode) + deterministic plan/narrative (stand-in mode)."""
+"""The orchestrated specialists. Each = mission prompt (Claude mode) + deterministic plan/narrative (stand-in mode)."""
 from __future__ import annotations
 
 from finagent.agents.base import SpecialistAgent, Task, pct, usd
@@ -310,4 +310,89 @@ TRANSACTION_INTEL = SpecialistAgent(
 # (decided from the Phase 2 single-vs-multi benchmark; see docs/EVALUATION.md).
 TRANSACTIONS = SpecialistAgent("transactions", "Transactions Agent", TRANSACTION_INTEL.mission, _ti_plan, _ti_narrate, _ti_followup)
 
-SPECIALISTS = {a.name: a for a in (TRANSACTIONS, FRAUD, CHARGEBACK, SETTLEMENT, COMPLIANCE, DATA_ANALYSIS)}
+
+# ----------------------------------------------------------------------------- Network & Processor Performance
+def _np_plan(t: Task):
+    d = t.days
+    return [("network_performance", {"days": d}), ("processor_performance", {"days": d}), ("incident_log", {"days": d})]
+
+
+def _np_narrate(t: Task, f: dict) -> str:
+    n, p, inc = f.get("network_performance", {}), f.get("processor_performance", {}), f.get("incident_log", {})
+    lines = []
+    for x in [x for x in n.get("networks", []) if x["network"] in ("visa", "mastercard")]:
+        lines.append(f"- {x['network'].title()}: {x['txns']:,} txns, approval {pct(x['approval_rate'])} vs "
+                     f"{pct(x['baseline_approval_rate'])} in the prior {n['window_days']}d ({x['approval_change_pp']:+.2f} pp), "
+                     f"p95 auth latency {x['p95_latency_ms']:,.0f} ms."
+                     if x["p95_latency_ms"] is not None and x["approval_change_pp"] is not None else
+                     f"- {x['network'].title()}: {x['txns']:,} txns, approval {pct(x['approval_rate'])}.")
+    deg = [x for x in n.get("networks", []) if x.get("degraded_minutes")]
+    for x in deg[:2]:
+        lines.append(f"- {x['network'].title()} reported {x['degraded_minutes']:,.0f} degraded/outage minutes "
+                     f"(availability {pct(x['availability'])}).")
+    procs = p.get("processors", [])
+    worst = next((x for x in procs if x["processor_id"] == p.get("largest_approval_drop")), None)
+    if worst:
+        lines.append(f"- Processor {worst['processor_id']} has the largest approval drop: {pct(worst['approval_rate'])} vs "
+                     f"{pct(worst['baseline_approval_rate'])} ({worst['approval_change_pp']:+.2f} pp); system-error (96) "
+                     f"declines {pct(worst['decline_96_rate'])} vs {pct(worst['baseline_decline_96_rate'])}.")
+        hit = [i for i in inc.get("incidents", []) if i["processor_id"] == worst["processor_id"]]
+        if hit:
+            lines.append(f"- Corroborated by incident {hit[0]['incident_id']} ({hit[0]['severity']}, {hit[0]['incident_type']}) "
+                         f"on {worst['processor_id']}.")
+        else:
+            lines.append(f"- No incident record for {worst['processor_id']} in the window: treat the drop as unexplained.")
+    elif procs:
+        lines.append("- No processor's approval rate fell versus the prior window.")
+    lines.append("Caveat: a network is the card scheme (Visa, Mastercard); a processor is the platform that routes the "
+                 "authorisation. Latency p95 is a response-weighted mean of hourly p95s.")
+    return "\n".join(lines)
+
+
+NETWORK = SpecialistAgent(
+    "network", "Network & Processor Performance Agent",
+    "Mission: card-network (Visa, Mastercard, Amex, Discover, bank rail) and processor health: approval rates vs the "
+    "prior window, issuer-unavailable (91) and system-error (96) declines, auth latency, network status events, "
+    "availability, and incidents that corroborate a processor problem. Keep networks and processors distinct.",
+    _np_plan, _np_narrate)
+
+
+# ----------------------------------------------------------------------------- Revenue & Profitability
+def _rv_plan(t: Task):
+    d = max(t.days, 7)  # a single day is too noisy for unit economics
+    return [("revenue_summary", {"days": d}), ("merchant_profitability", {"days": d, "limit": 5})]
+
+
+def _rv_narrate(t: Task, f: dict) -> str:
+    r, m = f.get("revenue_summary", {}), f.get("merchant_profitability", {})
+    lines = []
+    if r.get("current"):
+        c, b = r["current"], r["baseline_window"]
+        lines.append(f"- Revenue {usd(c['revenue_usd'])} and net revenue {usd(c['net_revenue_usd'])} in the last "
+                     f"{r['window_days']}d (prior window {usd(b['revenue_usd'])} / {usd(b['net_revenue_usd'])}); net margin "
+                     f"{pct(c['net_margin_rate'])} vs {pct(b['net_margin_rate'])}, take rate {c['take_rate_bps']:.2f} bps.")
+        if r.get("by_product"):
+            p = r["by_product"][0]
+            lines.append(f"- Largest revenue product: {p['txn_type']} with {usd(p['revenue_usd'])} revenue at "
+                         f"{pct(p['net_margin_rate'])} net margin.")
+    if m.get("top_by_net_revenue"):
+        top = "; ".join(f"{x['merchant_name']} ({x['merchant_id']}) {usd(x['net_revenue_usd'])}" for x in m["top_by_net_revenue"][:3])
+        lines.append(f"- Top merchants by net revenue: {top}.")
+    if m.get("lowest_margin"):
+        x = m["lowest_margin"][0]
+        lines.append(f"- Lowest margin: {x['merchant_name']} ({x['merchant_id']}) at {pct(x['net_margin_rate'])} on "
+                     f"{x['txns']:,} txns ({x['pricing_plan']} plan): review pricing (human decision).")
+    if m.get("negative_margin_merchants"):
+        lines.append(f"- {m['negative_margin_merchants']} merchant(s) are net-negative after pass-through costs.")
+    lines.append("Caveat: revenue = merchant fees on approved transactions; costs = interchange + network + processor "
+                 "fees. Refunds, losses and fixed costs are excluded.")
+    return "\n".join(lines)
+
+
+REVENUE = SpecialistAgent(
+    "revenue", "Revenue & Profitability Agent",
+    "Mission: unit economics: revenue (merchant fees), pass-through costs, net revenue, net margin and take rate vs the "
+    "prior window, by product and by merchant, and which merchants are low or negative margin. Never recommend a price "
+    "change as an action taken; it is a human decision.", _rv_plan, _rv_narrate)
+
+SPECIALISTS = {a.name: a for a in (TRANSACTIONS, FRAUD, CHARGEBACK, SETTLEMENT, COMPLIANCE, NETWORK, REVENUE, DATA_ANALYSIS)}

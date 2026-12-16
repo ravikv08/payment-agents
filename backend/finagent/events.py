@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-NODES = ["user", "orchestrator", "transactions", "fraud", "chargeback", "data_analysis", "rubric", "judge", "summary"]
+
 
 
 @dataclass
@@ -15,13 +15,22 @@ class Emitter:
     slow_motion: float = 0.0
     queue: asyncio.Queue = field(default_factory=asyncio.Queue)
     log: list[dict] = field(default_factory=list)
+    persist: bool = False  # write every event to the checkpoint store (run_events) for replay after the fact
 
     async def emit(self, kind: str, **data: Any) -> None:
         if kind == "final" and data.get("answer") and "summary" not in data:
             from finagent.summary import structure
             data["summary"] = structure(str(data["answer"]))
-        ev = {"run_id": self.run_id, "t": round(time.time(), 3), "kind": kind, **data}
+        ev = {"run_id": self.run_id, "seq": len(self.log), "t": round(time.time(), 3), "kind": kind, **data}
         self.log.append(ev)
+        if self.persist:
+            try:
+                from finagent.runtime.checkpoints import get_checkpoints
+                get_checkpoints().append_event(self.run_id, ev["seq"], ev)
+            except Exception as e:  # noqa: BLE001 - losing the replay log must not fail the run; it is reported instead
+                self.persist = False
+                self.log.append({"run_id": self.run_id, "seq": len(self.log), "t": round(time.time(), 3),
+                                 "kind": "warning", "message": f"event persistence disabled: {type(e).__name__}"})
         await self.queue.put(ev)
 
     async def node(self, node: str, status: str, detail: str = "", **extra: Any) -> None:

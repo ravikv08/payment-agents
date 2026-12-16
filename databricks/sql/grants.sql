@@ -48,6 +48,20 @@ GRANT USE SCHEMA ON SCHEMA IDENTIFIER(:catalog || '.' || :schema) TO `finagent-c
 GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.compliance_screenings') TO `finagent-compliance-sp`;
 GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_sender_transfers') TO `finagent-compliance-sp`;
 
+-- network: tools network_performance, processor_performance, incident_log
+GRANT USE CATALOG ON CATALOG IDENTIFIER(:catalog) TO `finagent-network-sp`;
+GRANT USE SCHEMA ON SCHEMA IDENTIFIER(:catalog || '.' || :schema) TO `finagent-network-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_auth_latency_hourly') TO `finagent-network-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_txn_hourly') TO `finagent-network-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.network_status_events') TO `finagent-network-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.system_incidents') TO `finagent-network-sp`;
+
+-- revenue: tools revenue_summary, merchant_profitability
+GRANT USE CATALOG ON CATALOG IDENTIFIER(:catalog) TO `finagent-revenue-sp`;
+GRANT USE SCHEMA ON SCHEMA IDENTIFIER(:catalog || '.' || :schema) TO `finagent-revenue-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_txn_hourly') TO `finagent-revenue-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.merchants') TO `finagent-revenue-sp`;
+
 -- data_analysis: tools cross_signal_overlap, loss_exposure
 -- `finagent-data-analysis-sp`: NO table grants (works only on upstream findings or plans)
 

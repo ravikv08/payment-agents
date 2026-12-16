@@ -11,7 +11,7 @@ import pytest
 os.environ.setdefault("FINAGENT_LLM", "standin")
 os.environ.setdefault("FINAGENT_TRACING", "0")
 
-from finagent.agents.orchestrator import run_question, standin_plan  # noqa: E402
+from finagent.agents.orchestrator import finalize_plan, run_question, standin_plan  # noqa: E402
 from finagent.data.store import get_store  # noqa: E402
 from finagent.events import Emitter  # noqa: E402
 from finagent.quality.review import grounding  # noqa: E402
@@ -132,8 +132,9 @@ def test_grounding_flags_invented_numbers():
 
 def test_planner_routing():
     assert standin_plan("Show transaction volume and top merchants")["agents"] == ["transactions"]
-    p = standin_plan("Give me a full end-to-end Apple Wallet health report for the last 7 days")
+    p = finalize_plan(standin_plan("Give me a full end-to-end Apple Wallet health report for the last 7 days"))
     assert p["agents"] == ["transactions", "fraud", "chargeback", "data_analysis"]
+    assert "not attributable to a wallet" in p["skipped"]["settlement"]
     assert p["days"] == 7 and p["wallet"] == "apple_pay"
 
 

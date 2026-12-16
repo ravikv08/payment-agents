@@ -1,10 +1,11 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { AgentEvent, streamAsk } from "@/lib/api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AgentEvent, getJSON, streamAsk } from "@/lib/api";
+import { Ev, Inspector, ReplayBar, TreeCanvas, reduce, useReplay } from "@/components/AgentTree";
 
 export type RunRequest = { question: string; pattern: "single" | "orchestrator" | "investigator"; alert_id?: string; slow_motion?: number };
 
-const PATTERN_LABEL = { single: "Single agent", orchestrator: "Multi-agent orchestrator", investigator: "Recursive investigator" };
+const PATTERN_LABEL = { single: "Single agent", orchestrator: "Multi-agent orchestrator", investigator: "Recursive investigator", monitor: "Persistent monitor" };
 
 /** Executive summary of an agent answer: headline, KPI chips, ranked findings with confidence, actions, caveats. */
 export function Summary({ final }: { final: any }) {
@@ -45,29 +46,26 @@ export function Summary({ final }: { final: any }) {
   );
 }
 
-/** Streams one agent run and shows the execution graph live, then the structured summary. */
-export function AgentRun({ req, onDone }: { req: RunRequest | null; onDone?: (final: any) => void }) {
-  const [nodes, setNodes] = useState<Record<string, { status: string; detail: string }>>({});
-  const [trace, setTrace] = useState<string[]>([]);
-  const [final, setFinal] = useState<any>(null);
+/** Streams one agent run (or loads a recorded one) and shows the live execution tree, inspector, replay and summary. */
+export function AgentRun({ req, onDone, replayRunId, compact }: { req: RunRequest | null; onDone?: (final: any) => void;
+  replayRunId?: string | null; compact?: boolean }) {
+  const [events, setEvents] = useState<Ev[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [recorded, setRecorded] = useState<string | undefined>();
   const ctl = useRef<AbortController | null>(null);
+  const r = useReplay(events, running);
 
   useEffect(() => {
     if (!req) return;
     ctl.current?.abort();
     const c = new AbortController();
     ctl.current = c;
-    setNodes({}); setTrace([]); setFinal(null); setError(null); setRunning(true);
+    setEvents([]); setError(null); setRunning(true); setSelected(null); setRecorded(undefined); r.setCursor(null); r.setPlaying(false);
     const on = (e: AgentEvent) => {
-      if (e.kind === "node") {
-        setNodes((n) => ({ ...n, [e.node]: { status: e.status, detail: e.detail || "" } }));
-        if (e.detail) setTrace((t) => [...t, `${e.node} · ${e.status} · ${e.detail}`]);
-      } else if (e.kind === "tool_call") setTrace((t) => [...t, `${e.node} → ${e.tool}(${JSON.stringify(e.args ?? {}).slice(0, 90)})`]);
-      else if (e.kind === "tool_result") setTrace((t) => [...t, `${e.node} ← ${e.tool}: ${String(e.preview ?? "").slice(0, 110)}`]);
-      else if (e.kind === "plan") setTrace((t) => [...t, `plan · ${(e.agents ?? []).join(", ")}`]);
-      else if (e.kind === "final") { setFinal(e); onDone?.(e); }
+      setEvents((xs) => [...xs, e]);
+      if (e.kind === "final") onDone?.(e);
       else if (e.kind === "error") setError(e.message);
     };
     streamAsk(req, on, c.signal).catch((e) => { if (e.name !== "AbortError") setError(String(e.message || e)); })
@@ -76,22 +74,41 @@ export function AgentRun({ req, onDone }: { req: RunRequest | null; onDone?: (fi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [req]);
 
-  if (!req) return null;
+  useEffect(() => {
+    if (!replayRunId) return;
+    ctl.current?.abort();
+    setError(null); setSelected(null); setRunning(false);
+    getJSON(`/api/runs/${replayRunId}/events`).then((d) => {
+      setEvents(d.events ?? []); setRecorded(replayRunId); r.setCursor(1); r.setPlaying(true);
+    }).catch((e) => setError(`No recorded events for run ${replayRunId} (${e.message}). Runs from before event recording cannot be replayed.`));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [replayRunId]);
+
+  const shown = useMemo(() => events.slice(0, r.pos), [events, r.pos]);
+  const model = useMemo(() => reduce(shown), [shown]);
+  const final = model.final;
+  const trace = useMemo(() => shown.flatMap((e) => e.kind === "node" && e.detail ? [`${e.node} · ${e.status} · ${e.detail}`]
+    : e.kind === "tool_call" ? [`${e.node} → ${e.tool}(${JSON.stringify(e.args ?? {}).slice(0, 90)})`]
+    : e.kind === "tool_result" ? [`${e.node} ← ${e.tool}: ${String(e.preview ?? "").slice(0, 110)}`]
+    : e.kind === "plan" ? [`plan · ${(e.agents ?? []).join(", ")} · ${e.rationale ?? ""}`]
+    : e.kind === "hypothesis" && e.verdict !== "testing" ? [`investigator · hypothesis ${e.dimension}=${e.value ?? "-"} · ${e.verdict}`] : []), [shown]);
+  if (!req && !replayRunId) return null;
+  const pattern = model.pattern ?? req?.pattern;
   return (
     <div className="stack" style={{ gap: 12 }}>
       <div className="row small">
-        <span className="chip">{PATTERN_LABEL[req.pattern]}</span>
-        <span className="muted" style={{ flex: 1 }}>{req.question}</span>
-        {running && <><span className="dot pulse" /><span className="faint">running</span>
-          <button className="btn sm" onClick={() => ctl.current?.abort()}>Stop</button></>}
+        {pattern && <span className="chip">{(PATTERN_LABEL as any)[pattern] ?? pattern}</span>}
+        <span className="muted" style={{ flex: 1 }}>{req?.question ?? events.find((e) => e.kind === "node" && e.question)?.question ?? ""}</span>
+        {running && <button className="btn sm" onClick={() => ctl.current?.abort()}>Stop</button>}
       </div>
-      {Object.keys(nodes).length > 0 && (
-        <div className="graph" aria-label="Execution graph">
-          {Object.entries(nodes).map(([k, v]) => <span key={k} className={`node ${v.status}`} title={v.detail}>
-            {v.status === "done" ? "✓" : v.status === "running" ? "●" : v.status === "error" ? "✕" : "·"} {k.replace(/_/g, " ")}</span>)}
+      {model.plan?.rationale && <div className="small faint">Routing: {model.plan.rationale}{model.plan.agents ? ` → ${model.plan.agents.join(", ")}` : ""}</div>}
+      {events.length > 0 && (
+        <div className={compact ? "stack" : "tree-grid"}>
+          <TreeCanvas model={model} selected={selected} onSelect={setSelected} height={compact ? 480 : 720} />
+          <div className="inspector card">{<Inspector model={model} id={selected} />}</div>
         </div>
       )}
-      {trace.length > 0 && !final && <div className="trace">{trace.map((t, i) => <div key={i}>{t}</div>)}</div>}
+      {events.length > 0 && <ReplayBar events={events} r={r} live={running} recorded={recorded} />}
       {error && <div className="err">{error}</div>}
       {final && <Summary final={final} />}
       {final && trace.length > 0 && (

@@ -14,7 +14,7 @@ for a **hypothetical** push-to-card / account-to-account / card-issuing processo
 | Bronze → silver → gold, DQ, idempotency | Done, local (DuckDB) | 14/14 DQ checks pass; 929 replayed events absorbed; 273 late events visible |
 | Governed metric catalog | Done | `backend/finagent/data/metrics.py`, rendered into `docs/DATA_MODEL.md` |
 | Single Transaction Intelligence agent + API | Done, **local stand-in mode** | finds the planted processor outage and cites incident INC-2041 |
-| Verified calculations, authorization, idempotency tests | Done | part of 90 passing tests (`make test`) |
+| Verified calculations, authorization, idempotency tests | Done | part of 128 passing tests (`make test`) |
 | Databricks foundation job + bundle + UC grants | Written, **not yet run** on a workspace | `databricks.yml`, `databricks/jobs/` |
 | Claude mode | Implemented, **not yet run** with a key | `backend/finagent/llm.py` |
 | Multi-agent orchestrator (Phase 2) | Done, local | 6 specialists + report on a checkpointed dependency graph; durable tasks with idempotency, timeout, retry, cancellation, restart recovery |
@@ -26,6 +26,7 @@ for a **hypothetical** push-to-card / account-to-account / card-issuing processo
 | Commercial data model (Phase 4) | Done, local | Visa/Mastercard primary + Amex/Discover networks, 3 fictional sponsor banks, merchant pricing and fees, top-10 fictional clients with archetype labels, demo targets |
 | Command Center API `/api/v1` (Phase 4) | Done, local | overview, trends, networks, merchants, fraud, settlement, impact-ranked alerts with workflow, briefing, governance, live simulator control + SSE |
 | Command Center UI (Phase 4) | Done, local | Next.js static export served by FastAPI at `/`; 10 pages + Market context; light/dark; old visualiser at `/classic` |
+| Agent review + Agent Studio tree (Phase 4e) | Done, local | +Network & Processor and Revenue agents, data-quality gate and policy review (code), code-enforced routing with skip reasons, interactive execution tree with replay; see docs/AGENT_ARCHITECTURE.md |
 | Live ingestion simulator (Phase 4) | Done, local, **simulated** | `make live`; 5 incident scenarios; batches land in bronze → silver → gold on a private DB copy and trigger the monitor |
 
 **Local mode is clearly labelled.** Without Databricks or Claude credentials the app runs on DuckDB with a

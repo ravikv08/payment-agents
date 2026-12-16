@@ -113,6 +113,13 @@ class Investigation:
         await self.em.emit("tool_result", node="investigator", tool=tool, preview=", ".join(qids))
         return out
 
+    async def hyp(self, h: "Hypothesis", parent: str | None, verdict: str | None = None) -> None:
+        """One event per hypothesis state change: the UI draws the recursion tree from these (no inference)."""
+        await self.em.emit("hypothesis", node="investigator", id=h.id, parent=parent, depth=h.depth,
+                           dimension=DIM_LABEL.get(h.dimension, h.dimension), value=h.value, verdict=verdict or h.verdict,
+                           share_of_change=h.share_of_change, lift=h.lift, metric_day=h.metric_day,
+                           metric_baseline=h.metric_baseline, query_ids=h.query_ids, within=fmt_path(h.filters))
+
     # ---------------------------------------------------------------- hypothesis testing
     def judge(self, h: Hypothesis, out: dict) -> Hypothesis:
         vals = [v for v in out["values"] if v["value"] != "none"] or out["values"]
@@ -152,17 +159,20 @@ class Investigation:
                                                       + (f" within {fmt_path(parent.filters)}" if parent.filters else ""))
         for d in dims:
             h = Hypothesis(uuid.uuid4().hex[:6], parent.depth + 1, d, None, parent.filters)
+            await self.hyp(h, parent.id, "testing")
             try:
                 out = await self.call("segment_breakdown", {"metric": self.metric, "day": day, "baseline_days": 7,
                                                             "dimension": d, "filters": parent.filters})
             except Stop as s:
                 h.verdict = "skipped_budget"
+                await self.hyp(h, parent.id)
                 parent.children.append(h)
                 raise s
             if out is None:
                 h.verdict = "skipped_repeat"
             elif out.get("values"):
                 self.judge(h, out)
+            await self.hyp(h, parent.id)
             parent.children.append(h)
         best = max((c for c in parent.children if c.verdict == "supported"), key=lambda c: c.share_of_change or 0, default=None)
         if best is None:
@@ -196,7 +206,9 @@ def pct(x: float | None, nd: int = 2) -> str:
 
 async def investigate(question: str = "", *, metric: str = "approval_rate", day: str | None = None, days: int = 7,
                       filters: list[dict] | None = None, emitter: Emitter | None = None, user: str = "local-user",
-                      budget: Budget | None = None, run_id: str | None = None) -> dict[str, Any]:
+                      budget: Budget | None = None, run_id: str | None = None,
+                      nested: bool = False) -> dict[str, Any]:
+    """nested=True: called by the orchestrator as one node of its graph (the orchestrator owns the run record)."""
     run_id = run_id or (emitter.run_id if emitter else uuid.uuid4().hex[:12])
     em = emitter or Emitter(run_id)
     budget = budget or Budget()
@@ -204,7 +216,8 @@ async def investigate(question: str = "", *, metric: str = "approval_rate", day:
     cp = get_checkpoints()
     mem = Memory(cp)
     audit = get_audit()
-    cp.start_run(run_id, "investigator", question or f"investigate {metric} {day or ''}")
+    if not nested:
+        cp.start_run(run_id, "investigator", question or f"investigate {metric} {day or ''}")
     audit.write("run_start", run_id=run_id, user=user, pattern="investigator", metric=metric, day=day, filters=filters)
     store = get_store()
     inv.scope = RunScope(run_id, user, {}, await _anchor(store))
@@ -215,6 +228,12 @@ async def investigate(question: str = "", *, metric: str = "approval_rate", day:
     lines: list[str] = []
     confirmed = False
     with span("investigator.run", "AGENT", inputs={"metric": metric, "day": day, "filters": filters}, run_id=run_id):
+        if not nested:
+            await em.node("user", "done", "asks a question", question=question)
+            await em.emit("topology", pattern="investigator", budget=asdict(budget), nodes=[
+                {"id": "user", "kind": "user", "label": "User", "deps": []},
+                {"id": "investigator", "kind": "recursive", "label": "Root-cause Investigator", "deps": ["user"]},
+                {"id": "summary", "kind": "summary", "label": "Final summary", "deps": ["investigator"]}], parallel_groups=[])
         await em.node("investigator", "running", "confirming the anomaly")
         try:
             # 1. confirm the anomaly (and pick the day if none was given)
@@ -233,6 +252,7 @@ async def investigate(question: str = "", *, metric: str = "approval_rate", day:
                 inv.stop_reason = f"no material anomaly: {day} is within {PLAYBOOKS[metric]['confirm_drop_pp']}pp of the window mean"
             else:
                 root.verdict = "supported"
+                await inv.hyp(root, None)
                 await em.node("investigator", "running", f"anomaly confirmed on {day}")
                 # prior findings: hints only
                 # 2-3. recursive hypothesis testing
@@ -310,16 +330,20 @@ async def investigate(question: str = "", *, metric: str = "approval_rate", day:
                                "corroborated" if incidents and h.value in {i["processor_id"] for i in incidents} else "supported",
                                {"query_ids": h.query_ids, "day": day})
         mem.record_episode(run_id, "investigator", question or metric, answer, [f"{h.dimension}={h.value}" for h in path])
-    cp.finish(run_id, "completed")
+    if not nested:
+        cp.finish(run_id, "completed")
     await em.node("investigator", "done", inv.stop_reason or "")
     out = {"run_id": run_id, "pattern": "investigator", "mode": SETTINGS.resolved_llm, "answer": answer, "day": day,
            "confirmed": confirmed, "path": [{"dimension": h.dimension, "value": h.value, "depth": h.depth,
                                               "share_of_change": h.share_of_change, "lift": h.lift} for h in path],
            "tree": asdict(root), "stop_reason": inv.stop_reason, "tool_calls": inv.calls, "repeats_skipped": inv.repeats,
-           "evidence": inv.evidence, "corroborating_incidents": incidents, "latency_ms": round(1000 * (time.perf_counter() - inv.t0), 1)}
+           "evidence": inv.evidence, "corroborating_incidents": incidents, "signature": signature, "latency_ms": round(1000 * (time.perf_counter() - inv.t0), 1)}
     audit.write("run_end", run_id=run_id, user=user, pattern="investigator", stop_reason=inv.stop_reason, tool_calls=inv.calls,
                 query_ids=[q for e in inv.evidence for q in e.get("query_ids", [])])
-    await em.emit("final", **{k: v for k, v in out.items() if k != "tree"})
+    out["budget"] = asdict(budget)
+    if not nested:
+        await em.node("summary", "done", f"{len(path)} supported level(s); stopped: {inv.stop_reason}")
+        await em.emit("final", **{k: v for k, v in out.items() if k != "tree"})
     return out
 
 

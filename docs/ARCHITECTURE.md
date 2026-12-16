@@ -91,6 +91,18 @@ monitor:       trigger (schedule | batch_landed) ─► state (cursor, paused) �
   through the read-only guard. Every API response carries `simulated: true`.
 - Only decline/approval alerts escalate to the recursive investigator; others go to the owning team or the multi-agent team.
 
+## Agent roster, routing and Agent Studio tree (Phase 4e)
+See [AGENT_ARCHITECTURE.md](AGENT_ARCHITECTURE.md) for:
+- the per-agent keep/add/merge review;
+- the code-enforced routing rules;
+- the topology event, the node states, durable event replay and the interactive tree.
+
+In short:
+- Two agents were added: Network & Processor, and Revenue & Profitability.
+- Two deterministic control nodes were added: the data-quality gate and the policy review.
+- The recursive investigator is now delegated by the orchestrator.
+- No merchant agent and no data-quality agent were added.
+
 ## Key decisions
 
 1. **Custom state machine over LangGraph.** The graph is small, and we need checkpoint semantics we can test

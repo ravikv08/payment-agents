@@ -259,7 +259,7 @@ async def governance() -> dict:
     pol = {k: {"tools": list(v.get("tools", [])), "max_calls": v.get("max_calls")} for k, v in AGENT_POLICY.items()}
     from pathlib import Path
     evals = {}
-    for name in ("benchmark", "last_eval", "monitor_eval"):
+    for name in ("benchmark", "last_eval", "monitor_eval", "routing_eval"):
         f = Path(SETTINGS.local_db_path).parent / f"{name}.json"
         if f.exists():
             evals[name] = {"measured_at": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(f.stat().st_mtime)),

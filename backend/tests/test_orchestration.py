@@ -52,7 +52,7 @@ def test_planner_routes_new_specialists():
     assert standin_plan("Are there settlement reconciliation breaks?")["agents"] == ["settlement"]
     assert standin_plan("Any AML structuring or sanctions screening hits?")["agents"] == ["compliance"]
     full = standin_plan(FULL)["agents"]
-    assert full == ["transactions", "fraud", "chargeback", "settlement", "compliance", "data_analysis"]
+    assert full == ["transactions", "fraud", "chargeback", "settlement", "compliance", "network", "revenue", "data_analysis"]
 
 
 def test_full_report_runs_all_specialists_with_dependency_gate():
@@ -138,7 +138,7 @@ def test_same_work_is_not_run_twice():
 
 # ------------------------------------------------------------------ restart recovery + cancellation
 def test_restart_resumes_from_checkpoint_without_rerunning_finished_agents(monkeypatch):
-    calls = counting(monkeypatch, ["transactions", "fraud", "chargeback", "settlement", "compliance"])
+    calls = counting(monkeypatch, ["transactions", "fraud", "chargeback", "settlement", "compliance", "network", "revenue"])
     orig_da = SPECIALISTS["data_analysis"].run
     state = {"crash": True, "da_calls": 0}
 

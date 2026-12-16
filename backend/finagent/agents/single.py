@@ -46,6 +46,12 @@ async def run_single(question: str, emitter: Emitter | None = None, user: str = 
 
     with span("single.run", "CHAIN", inputs={"question": question}, run_id=run_id, provider=provider) as root:
         await em.node("user", "done", "asks a question", question=question)
+        await em.emit("topology", pattern="single", nodes=[
+            {"id": "user", "kind": "user", "label": "User", "deps": []},
+            {"id": "transaction_intel", "kind": "agent", "label": "Transaction Intelligence", "deps": ["user"]},
+            {"id": "rubric", "kind": "eval", "label": "Rubric (grounding)", "deps": ["transaction_intel"]},
+            {"id": "judge", "kind": "eval", "label": "Independent judge", "deps": ["transaction_intel", "rubric"]},
+            {"id": "summary", "kind": "summary", "label": "Final summary", "deps": ["judge"]}], parallel_groups=[])
         ok, why = check_input(question)
         if not ok:
             audit.write("guardrail_block", run_id=run_id, user=user, reason=why)

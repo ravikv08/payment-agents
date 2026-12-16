@@ -36,6 +36,9 @@ AGENT_POLICY: dict[str, dict[str, Any]] = {
     "chargeback": {"tools": ["chargeback_rate", "chargeback_reasons", "chargeback_merchants"], "blackboard": []},
     "settlement": {"tools": ["settlement_summary", "settlement_exceptions"], "blackboard": []},
     "compliance": {"tools": ["screening_summary", "structuring_candidates"], "blackboard": []},
+    # Phase 4e agent review: two data domains no specialist covered (network/processor health, unit economics).
+    "network": {"tools": ["network_performance", "processor_performance", "incident_log"], "blackboard": []},
+    "revenue": {"tools": ["revenue_summary", "merchant_profitability"], "blackboard": []},
     "data_analysis": {"tools": ["cross_signal_overlap", "loss_exposure"], "blackboard": ["fraud", "chargeback"]},
     "report": {"tools": [], "blackboard": []},
     "judge": {"tools": [], "blackboard": []},

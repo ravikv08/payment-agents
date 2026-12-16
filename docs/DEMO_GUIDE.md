@@ -38,3 +38,13 @@ Say first: the badge reads **Synthetic data · demo client** and **Simulated liv
 | 20 | Evaluations & Governance | measured eval tables, policy table, audit hash chain | authorization outside the model |
 | 21 | Market Context | public relationships, with no metrics attached | real names never touch the data |
 
+
+## Agent Studio execution tree (Phase 4e)
+
+| # | Do | Expect | Point at |
+|---|---|---|---|
+| 22 | Studio → "Give me a full end-to-end Apple Wallet health report for the last 7 days" | Transactions, Fraud & Risk and Disputes run in parallel after the data-quality gate. Data Analysis waits for Fraud + Disputes. "5 agents skipped": click it to see that settlement, compliance, network and revenue data are not wallet-attributed (and the investigator is not needed). | Routing is code-enforced; skip reasons; real dependency edges |
+| 23 | "Full business health report for the last 30 days" | 7 specialists in parallel. The policy review and final summary turn amber (**Human review**) because the answer recommends a SAR referral and processor re-routing. | Sensitive actions need a human; click Policy review for its 6 checks |
+| 24 | "Why did the approval rate drop on 2026-12-14?" | The orchestrator delegates to the recursive investigator only. The hypothesis tree grows to the right: PRC02 supported (96%), with issuer, wallet and product rejected or inconclusive beneath it. | Targeted delegation; bounded recursion |
+| 25 | Under the tree: set **0.25× slow motion** → Replay; or Recent runs → Replay | The recorded run re-plays event by event, labelled "recorded · replay only". | Nothing is re-executed |
+| 26 | Pattern **Persistent monitor** | Hourly schedule → hourly/daily rule sets → alert episodes (amber when open) → escalations to the investigator | The long-running pattern, from persisted state |

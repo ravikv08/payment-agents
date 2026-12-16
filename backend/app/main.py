@@ -3,6 +3,7 @@
 POST /api/ask      {"question": str, "pattern": "single"|"orchestrator", "slow_motion": float} -> text/event-stream
 GET  /api/runs                         -> recent runs (status: running|completed|partial|cancelled|blocked)
 GET  /api/runs/{run_id}/tasks          -> durable task records for a run
+GET  /api/runs/{run_id}/events         -> recorded event log (replay; never re-executes)
 POST /api/runs/{run_id}/cancel         -> cancel an in-flight run (tasks marked cancelled)
 POST /api/runs/{run_id}/resume         -> resume an interrupted orchestrator run from its last checkpoint (SSE)
 GET  /api/examples                                          -> example prompts
@@ -96,7 +97,7 @@ async def audit(n: int = 50) -> JSONResponse:
 
 @app.post("/api/ask")
 async def ask(body: Ask, req: Request) -> StreamingResponse:
-    em = Emitter(uuid.uuid4().hex[:12], body.slow_motion)
+    em = Emitter(uuid.uuid4().hex[:12], body.slow_motion, persist=True)
     user = _user(req)
 
     async def runner() -> None:
@@ -140,6 +141,19 @@ LIVE: dict[str, asyncio.Task] = {}
 @app.get("/api/runs")
 async def runs(limit: int = 20) -> list[dict]:
     return get_checkpoints().list_runs(min(limit, 200))
+
+
+@app.get("/api/runs/{run_id}/events")
+async def run_events(run_id: str) -> JSONResponse:
+    """Recorded execution log for replay. Replay re-renders these events; it never re-runs agents or queries."""
+    if not re.fullmatch(r"[0-9a-f]{12}", run_id):
+        return JSONResponse({"error": "invalid run id"}, status_code=400)
+    cp = get_checkpoints()
+    info = cp.run_info(run_id)
+    evs = cp.events(run_id)
+    if not info and not evs:
+        return JSONResponse({"error": "unknown run"}, status_code=404)
+    return JSONResponse({"run": info, "recorded": True, "events": evs})
 
 
 @app.get("/api/runs/{run_id}/tasks")
