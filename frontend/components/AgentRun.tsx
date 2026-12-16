@@ -30,7 +30,7 @@ export function Summary({ final }: { final: any }) {
       )}
       <div className="row small faint">
         {final.confidence_label && <span>Confidence: {final.confidence_label}</span>}
-        {final.tool_calls != null && <span>· {final.tool_calls} tool calls</span>}
+        {final.tool_calls != null && <span>· {Array.isArray(final.tool_calls) ? final.tool_calls.length : Number(final.tool_calls)} tool calls</span>}
         {final.latency_ms != null && <span>· {(final.latency_ms / 1000).toFixed(1)} s</span>}
         {s.caveats?.map((c: string, i: number) => <span key={i}>· {c}</span>)}
       </div>
