@@ -243,7 +243,7 @@ async def networks(period: str = "7d") -> dict:
     tg = await targets(q)
     cb = await chargeback_rate(q, end - length, end, "c.network")
     lat = await latency(q, end - length, end, "t.network")
-    status = await q("""SELECT network_id, status, summary, CAST(start_ts AS STRING) AS start_ts, CAST(end_ts AS STRING) AS end_ts
+    status = await q("""SELECT status_event_id, network_id, status, summary, CAST(start_ts AS STRING) AS start_ts, CAST(end_ts AS STRING) AS end_ts
                         FROM {network_status_events} WHERE end_ts >= CAST(:s AS TIMESTAMP) ORDER BY start_ts DESC""",
                      {"s": str(end - length)})
     window_min = length.total_seconds() / 60
@@ -277,6 +277,14 @@ def _ts(s: str) -> datetime:
 
 
 # ------------------------------------------------------------------------------------------------ merchants
+def _merchant_status(cur: float | None, base: float | None) -> str:
+    """Merchant approval health vs its own baseline (no per-merchant targets): same bands as the daily health summary."""
+    if cur is None or base is None:
+        return "unknown"
+    d = 100 * (cur - base)
+    return "breach" if d < -5 else "watch" if d < -2 else "ok"
+
+
 async def merchants(period: str = "7d", tier: str = "top10") -> dict:
     q = Q()
     end = await now()
@@ -298,7 +306,7 @@ async def merchants(period: str = "7d", tier: str = "top10") -> dict:
         out.append({"merchant_id": mid, **{kk: meta[mid][kk] for kk in ("merchant_name", "archetype", "segment", "pricing_plan",
                                                                          "risk_tier", "sponsor_bank_name")},
                     **cur, "baseline": {kk: c["baseline"].get(kk) for kk in ("txns", "approval_rate", "revenue_minor", "fraud_rate_bps")},
-                    "approval_status": status_vs(cur["approval_rate"], None, c["baseline"].get("approval_rate"), True),
+                    "approval_status": _merchant_status(cur["approval_rate"], c["baseline"].get("approval_rate")),
                     "chargebacks": cb.get(mid, {}).get("disputes") or 0,
                     "chargeback_rate_bps": 1e4 * (cb.get(mid, {}).get("disputes") or 0) / cur["txns"] if cur["txns"] else None,
                     "settlement": {"batches": s.get("batches") or 0, "on_time_rate": s.get("on_time_rate"),
@@ -337,7 +345,54 @@ async def merchant_profile(merchant_id: str, period: str = "7d") -> dict:
                                               "pull_fee_fixed_minor", "onboarded_at")},
             "period": period, "as_of": end.isoformat(), "current": c["current"], "baseline": c["baseline"],
             "daily": [{**r, "day": str(r["day"]), "approval_rate": (r["approved"] / r["txns"]) if r["txns"] else None} for r in daily],
-            "mix": mix, "declines": declines, "chargebacks_30d": cb, "settlement_30d": st, "evidence": q.evidence}
+            "mix": mix, "declines": declines, "chargebacks_30d": cb, "settlement_30d": st,
+            "health": merchant_health(m["merchant_name"], c["current"], c["baseline"], cb, st, declines, period),
+            "evidence": q.evidence}
+
+
+DECLINE_TEXT = {"91": "issuer unavailable", "96": "system malfunction", "05": "do not honor", "51": "insufficient funds",
+                "14": "invalid card number", "59": "suspected fraud", "54": "expired card", "61": "over limit"}
+
+
+def merchant_health(name: str, cur: dict, base: dict, cb: dict, st: dict, declines: list[dict], period: str) -> dict:
+    """Daily health summary for a merchant client. Deterministic template over the measured numbers (no model text)."""
+    lines, level = [], 0
+    def rel(a, b):
+        return (a - b) / abs(b) if (a is not None and b) else None
+    ar, ab = cur.get("approval_rate"), base.get("approval_rate")
+    if ar is not None and ab is not None:
+        d = 100 * (ar - ab)
+        level = max(level, 2 if d < -5 else 1 if d < -2 else 0)
+        lines.append(f"Approval {100 * ar:.1f}% ({d:+.1f} pts vs baseline).")
+    v = rel(cur.get("txns"), base.get("txns"))
+    if v is not None:
+        level = max(level, 1 if v < -0.25 else 0)
+        lines.append(f"Volume {cur.get('txns', 0):,} transactions ({100 * v:+.0f}% vs baseline).")
+    r = rel(cur.get("net_revenue_minor"), base.get("net_revenue_minor"))
+    if r is not None:
+        lines.append(f"Net revenue ${cur.get('net_revenue_minor', 0) / 100:,.0f} ({100 * r:+.0f}%), margin "
+                     f"{100 * (cur.get('net_margin_rate') or 0):.0f}%.")
+    fb, fbb = cur.get("fraud_rate_bps"), base.get("fraud_rate_bps")
+    if fb is not None and fbb is not None and fb > 1.5 * fbb and fb > 50:
+        level = max(level, 1)
+        lines.append(f"Fraud {fb:.0f} bps vs {fbb:.0f} bps baseline.")
+    if cb.get("disputes"):
+        level = max(level, 1 if cb["disputes"] >= 8 else 0)
+        lines.append(f"{cb['disputes']} dispute{'s' if cb['disputes'] != 1 else ''} in 30 days (${(cb.get('disputed_minor') or 0) / 100:,.0f}).")
+    if st.get("batches"):
+        if st.get("break_minor"):
+            level = max(level, 2)
+            lines.append(f"Settlement short by ${st['break_minor'] / 100:,.2f} across {st.get('break_batches', 0)} batch(es).")
+        elif (st.get("on_time_rate") or 1) < 0.95:
+            level = max(level, 1)
+            lines.append(f"Settlement on time {100 * st['on_time_rate']:.0f}% of batches.")
+    if declines:
+        top = declines[0]
+        lines.append(f"Top decline: code {top['decline_code']} ({DECLINE_TEXT.get(str(top['decline_code']), 'other')}), {top['n']}.")
+    state = ["healthy", "on watch", "needs attention"][level]
+    verb = ["is healthy", "is on watch", "needs attention"][level]
+    return {"state": state, "status": ["ok", "watch", "breach"][level], "headline": f"{name} {verb} (last {period}).",
+            "lines": lines, "mode": "template"}
 
 
 # ------------------------------------------------------------------------------------------------ fraud, settlement, live
@@ -392,10 +447,11 @@ async def live(hours: int = 24) -> dict:
                       FROM {gold_txn_hourly} g WHERE g.hour >= CAST(:s AS TIMESTAMP) GROUP BY 1, 2 ORDER BY 1""", {"s": str(s)})
     proc = await q("""SELECT g.hour, g.processor_id, SUM(g.txns) AS txns, SUM(g.approved) AS approved
                       FROM {gold_txn_hourly} g WHERE g.hour >= CAST(:s AS TIMESTAMP) GROUP BY 1, 2 ORDER BY 1""", {"s": str(s)})
-    lat = await q("""SELECT g.hour, g.network, MAX(g.p95_latency_ms) AS p95 FROM {gold_auth_latency_hourly} g
+    lat = await q("""SELECT g.hour, g.network, MAX(g.p95_network_latency_ms) AS p95 FROM {gold_auth_latency_hourly} g
                      WHERE g.hour >= CAST(:s AS TIMESTAMP) GROUP BY 1, 2 ORDER BY 1""", {"s": str(s)})
+    names = {r["processor_id"]: r["processor_name"] for r in await q("SELECT processor_id, processor_name FROM {processors}")}
     f = lambda rows: [{**r, "hour": str(r["hour"]), "approval_rate": (r["approved"] / r["txns"]) if r.get("txns") else None} for r in rows]  # noqa: E731
-    return {"as_of": end.isoformat(), "hours": hours, "by_network": f(rows), "by_processor": f(proc),
+    return {"as_of": end.isoformat(), "hours": hours, "by_network": f(rows), "by_processor": f(proc), "processor_names": names,
             "latency": [{**r, "hour": str(r["hour"])} for r in lat], "evidence": q.evidence}
 
 

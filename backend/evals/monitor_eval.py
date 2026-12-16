@@ -65,6 +65,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, nargs="+", default=[7, 14])
     args = ap.parse_args()
+    results = []
     for d in args.days:
         out = asyncio.run(run(d))
         print(json.dumps(out, indent=1))
+        results.append({k: v for k, v in out.items() if k != "detail"})
+    from pathlib import Path
+    Path(__file__).resolve().parents[1].joinpath("data", "monitor_eval.json").write_text(json.dumps(
+        {"note": "in-sample: thresholds were tuned on this dataset", "runs": results}, indent=1))

@@ -6,7 +6,7 @@ for a **hypothetical** push-to-card / account-to-account / card-issuing processo
 > TabaPay is used only as the inspiration for the demo client's business model. This project is not affiliated
 > with, sponsored by, or endorsed by TabaPay, and contains no TabaPay data. All data is generated.
 
-## Status (Phase 3 of 4 done: foundation, orchestration, advanced patterns)
+## Status (Phases 1-3 done; Phase 4 Command Center built, readiness work remaining)
 
 | Area | State | Evidence |
 |---|---|---|
@@ -23,6 +23,10 @@ for a **hypothetical** push-to-card / account-to-account / card-issuing processo
 | Persistent monitor (Phase 3) | Done, local | dedup alerts, pause/resume, restart recovery (`kill -9` tested); recall 3/3 in-scope labels on a 14-day replay |
 | Memory (Phase 3) | Done, local | procedural playbooks, semantic definitions, episodic findings recalled as unverified hints |
 | Run management API | Done | `GET /api/runs`, `GET /api/runs/{id}/tasks`, `POST /api/runs/{id}/cancel`, `POST /api/runs/{id}/resume` |
+| Commercial data model (Phase 4) | Done, local | Visa/Mastercard primary + Amex/Discover networks, 3 fictional sponsor banks, merchant pricing and fees, top-10 fictional clients with archetype labels, demo targets |
+| Command Center API `/api/v1` (Phase 4) | Done, local | overview, trends, networks, merchants, fraud, settlement, impact-ranked alerts with workflow, briefing, governance, live simulator control + SSE |
+| Command Center UI (Phase 4) | Done, local | Next.js static export served by FastAPI at `/`; 10 pages + Market context; light/dark; old visualiser at `/classic` |
+| Live ingestion simulator (Phase 4) | Done, local, **simulated** | `make live`; 5 incident scenarios; batches land in bronze → silver → gold on a private DB copy and trigger the monitor |
 
 **Local mode is clearly labelled.** Without Databricks or Claude credentials the app runs on DuckDB with a
 deterministic stand-in instead of a model; `/api/health` and every answer report `mode`. Nothing here claims a
@@ -40,13 +44,18 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 make -C .. data
 make -C .. test
+make -C .. ui
 make -C .. run
 ```
-Then open http://localhost:8000. `make data` builds 100k synthetic transactions (~6 s); `make test` runs 90 tests.
+Then open http://localhost:8000. `make data` builds 100k synthetic transactions (~8 s); `make test` runs 107 tests;
+`make ui` builds the Command Center (needs Node 20+; `brew install node`). Use `make live` instead of `make run`
+to start the simulated live feed: batches land every 3 s and you can inject incidents from the Live Payment Health page.
+For UI development run `make run` and `make ui-dev` side by side and open http://localhost:3000.
 
 ## Repository layout
 
 ```
+frontend/        Next.js + TypeScript Command Center (static export, served by FastAPI); app/<page>/page.tsx per screen
 backend/
   finagent/
     data/        generate.py (seeded generator), derive.py (PRD tables), medallion.py (bronze/silver/gold + DQ),

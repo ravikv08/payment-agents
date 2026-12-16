@@ -21,6 +21,8 @@ _KPI = [
 
 def _confidence(text: str) -> str:
     t = text.lower()
+    if "not corroborated" in t or "no incident record" in t or "not a confirmed" in t:
+        return "hypothesis"
     if "corroborat" in t or "incident inc-" in t:
         return "corroborated"
     if "hypothesis" in t or "association" in t:
@@ -65,6 +67,9 @@ def structure(answer: str) -> dict:
         headline = lead["text"] if lead else "No findings."
     # the most decision-relevant findings first: corroborated causes, then hypotheses, then measurements
     order = {"corroborated": 0, "hypothesis": 1, "measured": 2}
-    key_findings = sorted(findings, key=lambda f: order[f["confidence"]])[:4]
+    signal = ("exposure", "missed", "blind spot", "worst", "explains", "drop", "operational issue", "top dispute", "grew most")
+    def rank(f: dict) -> tuple:
+        return (order[f["confidence"]], 0 if any(w in f["text"].lower() for w in signal) else 1)
+    key_findings = sorted(findings, key=rank)[:4]
     return {"headline": headline, "kpis": kpis, "key_findings": key_findings, "findings": findings,
             "actions": actions, "caveats": caveats, "notes": notes}

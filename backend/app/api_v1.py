@@ -150,9 +150,10 @@ async def merchants(period: Period = "7d") -> dict:
 async def merchant(merchant_id: str, period: Period = "7d") -> dict:
     if not (len(merchant_id) == 5 and merchant_id[0] == "M" and merchant_id[1:].isdigit()):
         raise HTTPException(422, "merchant_id must look like M0123")
-    r = await cached(("merchant", merchant_id, period), lambda: analytics.merchant_profile(merchant_id, period))
-    if not r:
-        raise HTTPException(404, "unknown merchant")
+    try:
+        r = await cached(("merchant", merchant_id, period), lambda: analytics.merchant_profile(merchant_id, period))
+    except KeyError:
+        raise HTTPException(404, "unknown merchant") from None
     return _label(r)
 
 
@@ -223,6 +224,30 @@ async def briefing() -> dict:
     return await cached(("briefing",), lambda: daily_briefing(Monitor(OPS)), ttl=15)
 
 
+# --------------------------------------------------------------------------- monitoring
+@router.get("/monitor")
+async def monitor() -> dict:
+    from finagent.agents.monitor import DAILY_RULES, RULES
+    m = Monitor(OPS)
+    return {"id": OPS, "state": m.state(), "ready": Runtime.monitor_ready, "error": Runtime.monitor_error,
+            "hourly_rules": [{"id": r.id, "group": r.group, "metric": r.metric, "direction": r.direction, "min_n": r.min_n,
+                              "threshold": r.abs_threshold, "ratio": r.ratio, "min_z": r.min_z, "description": r.description}
+                             for r in RULES],
+            "daily_rules": [{"id": k, "description": v} for k, v in DAILY_RULES.items()],
+            "alerts": [{k: a[k] for k in ("dedup_key", "rule", "entity", "first_window", "last_window", "occurrences", "status",
+                                          "investigation_run_id")} for a in m.alerts()]}
+
+
+@router.post("/monitor/pause")
+async def monitor_pause() -> dict:
+    return Monitor(OPS).pause()
+
+
+@router.post("/monitor/resume")
+async def monitor_resume() -> dict:
+    return Monitor(OPS).resume()
+
+
 # --------------------------------------------------------------------------- governance
 @router.get("/governance")
 async def governance() -> dict:
@@ -232,7 +257,14 @@ async def governance() -> dict:
     a = get_audit()
     ok, n = verify_chain(a.path) if a.path.exists() else (True, 0)
     pol = {k: {"tools": list(v.get("tools", [])), "max_calls": v.get("max_calls")} for k, v in AGENT_POLICY.items()}
-    return {"audit_chain_valid": ok, "audit_records": n, "agent_policy": pol,
+    from pathlib import Path
+    evals = {}
+    for name in ("benchmark", "last_eval", "monitor_eval"):
+        f = Path(SETTINGS.local_db_path).parent / f"{name}.json"
+        if f.exists():
+            evals[name] = {"measured_at": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(f.stat().st_mtime)),
+                           "result": json.loads(f.read_text())}
+    return {"audit_chain_valid": ok, "audit_records": n, "agent_policy": pol, "evaluations": evals,
             "controls": ["Typed read-only tools only; no free-form SQL tool",
                          "Authorization enforced by the gateway (scoped HMAC tokens), not by the model",
                          "Retrieved text (merchant names, incident notes) treated as untrusted and sanitised",

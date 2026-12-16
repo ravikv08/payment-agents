@@ -32,7 +32,10 @@ async def daily_briefing(monitor) -> dict:
               datetime.fromisoformat(a["last_seen"]) >= end - timedelta(hours=72))]
     risks = (recent + [a for a in al["alerts"] if a not in recent and a["status"] != "resolved"])[:3]
     gains = []
+    fraud_up = kp.get("fraud_rate_bps", {}).get("status") in ("watch", "breach")
     for key, (label, up) in POSITIVE.items():
+        if fraud_up and key in ("txns", "approved_value"):
+            continue  # extra volume during a fraud surge is attack traffic, not growth
         k = kp.get(key)
         if not k or k["value"] is None or not k["baseline"]:
             continue
@@ -55,7 +58,10 @@ async def daily_briefing(monitor) -> dict:
             seen.add(a["recommended_action"])
             actions.append({"action": a["recommended_action"], "owner": a["owner_team"], "alert_id": a["id"]})
     breaches = [k for k in ov["kpis"] if k["status"] == "breach"]
-    score = ov["health_score"]
+    # health = KPI score minus a penalty per ACTIVE alert, so an ongoing incident is visible in the 30-second read
+    alert_pen = {"critical": 15, "high": 8, "medium": 4, "low": 0}
+    active = [a for a in al["alerts"] if a["active"] and a["status"] not in ("resolved", "mitigated")]
+    score = max(0, ov["health_score"] - sum(alert_pen[a["severity"]] for a in active))
     state = "healthy" if score >= 85 else "under pressure" if score >= 65 else "degraded"
     impact = sum(a["impact"]["impact_minor"] for a in al["alerts"] if a["active"])
     headline = (f"Business is {state} (health {score}/100). "
@@ -63,7 +69,8 @@ async def daily_briefing(monitor) -> dict:
                    if impact else "No active incidents; ")
                 + (f"{len(breaches)} KPI(s) below target." if breaches else "all KPIs within target."))
     return {"as_of": ov["as_of"], "simulated": True, "headline": headline, "headline_mode": "template",
-            "health_score": score, "health_state": state, "kpis": ov["kpis"],
+            "health_score": score, "health_state": state, "kpis": ov["kpis"], "kpi_health_score": ov["health_score"],
+            "health_formula": "100 - 15 per KPI off target - 6 per KPI >10% worse than baseline - 15/8/4 per active critical/high/medium alert",
             "top_risks": [{"alert_id": a["id"], "severity": a["severity"], "text": a["headline"], "impact_minor": a["impact"]["impact_minor"],
                            "owner": a["owner_team"], "active": a["active"]} for a in risks],
             "positives": gains[:3],

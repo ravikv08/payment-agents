@@ -183,6 +183,8 @@ def test_structured_summary_parses_agent_answer():
     assert {k["key"]: k["value"] for k in s["kpis"]} == {"txns": "1,016", "approval_rate": "85.24%", "approved_value": "$116,404.37"}
     assert s["key_findings"][0]["confidence"] == "corroborated" and s["key_findings"][1]["confidence"] == "hypothesis"
     assert s["actions"] == ["Do X."] and s["caveats"] == ["synthetic data."]
+    neg = structure("- Not corroborated: no incident record matches processor PRC03.")
+    assert neg["findings"][0]["confidence"] == "hypothesis"
 
 
 def test_final_event_carries_summary():

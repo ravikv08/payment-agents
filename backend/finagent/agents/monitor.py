@@ -74,6 +74,8 @@ DAILY_RULES = {  # evaluated once per completed day from business_signals
     "merchant_fraud_loss_spike": "Merchant fraud loss on the day >= 5x its 7-day average (and >= $1,000)",
 }
 RULE_INDEX = {r.id: r for r in RULES}
+ESCALATABLE = {"approval_drop", "processor_decline_96_spike", "issuer_decline_91_spike", "wallet_decline_91_spike",
+               "network_decline_91_spike", "merchant_decline_14_spike"}
 DESCRIPTIONS = {**{r.id: r.description for r in RULES}, **DAILY_RULES}
 
 
@@ -214,7 +216,8 @@ class Monitor:
             created = self._upsert(b, s, e, b.pop("query_ids", qids))
             if created:
                 new.append(b)
-                if escalate and b["severity"] == "high":
+                # the recursive investigator drills approval/decline anomalies; other alerts go to humans or the team
+                if escalate and b["severity"] == "high" and b["rule"] in ESCALATABLE:
                     b["investigation_run_id"] = await self._escalate(b, s)
         if self.crash_after_alerts:
             raise CrashForTest("simulated crash before cursor checkpoint")

@@ -91,6 +91,7 @@ async def _names(q: Q) -> dict[str, str]:
     rows += await q("SELECT processor_id AS k, processor_name AS v FROM {processors}")
     out = {r["k"]: safe_display_name(r["v"])[0] for r in rows}
     out.update(NETWORK_NAMES)
+    out["all"] = "Portfolio"
     return out
 
 
@@ -199,8 +200,12 @@ async def enrich(a: dict, q: Q, names: dict, daily_value: float, end: datetime) 
     imp = await (_hourly_impact(q, a["rule"], a["entity"], lo, hi) if ENTITY[a["rule"]][1] else _daily_impact(q, a))
     for m in imp.get("affected_merchants", []):
         m["merchant_name"] = names.get(m["merchant_id"], m["merchant_id"])
-    weight = 0.1 if a["rule"] == "late_settlement" else 1.0  # delayed funds are not lost funds
-    sev = severity(imp["impact_minor"] * weight, imp.get("customers_affected", 0), daily_value)
+    weighted = imp["impact_minor"]
+    if a["rule"] == "late_settlement":  # delayed funds are not lost funds: shown separately, weighted 10% for severity
+        imp = {**imp, "funds_delayed_minor": imp["impact_minor"], "impact_minor": 0,
+               "impact_basis": "no direct loss; merchant funds delayed > 24h (weighted at 10% for severity)"}
+        weighted = imp["funds_delayed_minor"] * 0.1
+    sev = severity(weighted, imp.get("customers_affected", 0), daily_value)
     active = (end - hi) <= timedelta(hours=2) if ENTITY[a["rule"]][1] else (end.date() - hi.date()).days <= 1
     owner, action = PLAYBOOK[a["rule"]]
     nm = names.get(a["entity"], a["entity"])
@@ -218,7 +223,7 @@ async def enrich(a: dict, q: Q, names: dict, daily_value: float, end: datetime) 
            "entity_type": ENTITY[a["rule"]][0], "entity_name": nm, "headline": headline(a, names, imp),
            "severity": sev, "status": status, "active": active,
            "started": lo.isoformat(), "last_seen": hi.isoformat(), "windows": a["occurrences"],
-           "impact": imp, "priority": round(imp["impact_minor"] / 100 * SEV_WEIGHT[sev] * (1.5 if active else 1.0), 1),
+           "impact": imp, "priority": round(weighted / 100 * SEV_WEIGHT[sev] * (1.5 if active else 1.0), 1),
            "root_cause": root, "recommended_action": action.format(name=nm), "owner_team": owner,
            "requires_human_approval": True, "related": a["details"]["peak"].get("related", []),
            "evidence": a["details"]["peak"].get("query_ids", []) + q.ids[-4:]}
@@ -244,8 +249,7 @@ async def list_alerts(monitor, include_resolved: bool = False) -> dict:
                               "medium >= 0.05% or 10", "alerts": out, "computed_at": time.time()}
 
 
-RECURSIVE_RULES = {"approval_drop", "processor_decline_96_spike", "issuer_decline_91_spike", "wallet_decline_91_spike",
-                   "network_decline_91_spike", "merchant_decline_14_spike"}
+from finagent.agents.monitor import ESCALATABLE as RECURSIVE_RULES  # noqa: E402  (one definition)
 
 
 def investigation_request(alert: dict, mode: str) -> dict:

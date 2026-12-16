@@ -1,4 +1,4 @@
-# Demo guide (Phases 1-3)
+# Demo guide
 
 Setup: `make data && make run`, open http://localhost:8000 (prototype visualiser, multi-agent graph) or use curl for
 the single agent. Say up front: **synthetic data, hypothetical client, local mode** (stand-in, not Claude) until
@@ -21,4 +21,20 @@ credentials are connected.
 | 12 | `/pause`, `/advance` (0 ticks), `/resume`; or kill the server mid-advance and restart | monitor | cursor continues where it stopped; no duplicate alerts | restart recovery |
 | 13 | `python -m evals.monitor_eval` | monitor | precision / recall vs planted labels | honest numbers incl. single-window false positives |
 
-Per demo, show expected vs actual and the limitation. Still to come: full 100+ case benchmark and Next.js UI (Phase 4).
+Per demo, show expected vs actual and the limitation.
+
+## Command Center (Phase 4): `make ui && make live`, open http://localhost:8000
+
+Say first: the badge reads **Synthetic data · demo client** and **Simulated live feed**; merchants, processors and banks are fictional.
+
+| # | Do | Expect | Point at |
+|---|---|---|---|
+| 14 | Executive Overview | health score, one-line briefing, 11 KPIs vs baseline and demo targets, top 3 risks, leadership actions | the 30-second read; every number has query evidence |
+| 15 | Live Payment Health → inject **Processor outage** (PRC03, 3 h) | within ~1 simulated hour: Cascade's approval line drops, feed shows "new alert: processor decline 96 spike PRC03"; health score falls | monitor runs on each landed batch; alert sized in dollars and customers |
+| 16 | Alerts → open the PRC03 alert → **Recursive investigator** | status moves to investigating; graph streams; root cause "PRC03 explains ~90% of the drop", labelled not corroborated (no incident record) | human workflow; honest confidence; investigation linked to the alert |
+| 17 | Inject **Card-testing fraud spike** | merchant_flagged_spike + flagged_rate_spike alerts; fraud KPI off target; volume growth NOT shown as an improvement | attack traffic vs growth |
+| 18 | Payment Networks | Visa/Mastercard primary cards, category split, network-only p95 latency (processor outages excluded) | networks vs processors vs sponsor banks vs merchants |
+| 19 | Merchant Intelligence → Parcelio Marketplace | daily health summary "on watch": 16 disputes in 30 days | drill-down; "Deep-dive with agents" runs the orchestrator |
+| 20 | Evaluations & Governance | measured eval tables, policy table, audit hash chain | authorization outside the model |
+| 21 | Market Context | public relationships, with no metrics attached | real names never touch the data |
+

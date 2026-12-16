@@ -15,3 +15,4 @@ backend/mlflow.db
 .env
 *.secret
 backend/data/live/
+backend/data/monitor_eval.json

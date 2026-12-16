@@ -60,3 +60,14 @@ Environment for all numbers below: cloud dev container, local mode (DuckDB + det
   settlement, compliance and data-platform anomalies.
 - The investigator's planted anomalies are clean single-cause events. Overlapping causes and Claude-mode ranking are
   untested.
+
+## Measured, Phase 4 (2026-12-16, local mode)
+
+| Check | Result | How |
+|---|---|---|
+| Test suite | 107 / 107 pass (~65 s) incl. 17 Command Center tests: KPI recomputation from silver, merchant fee recomputation (27k push txns exact), severity bands, alert workflow, investigation routing, monitor-only tool denial, live simulator isolation, API labels and validation | `make test` |
+| Persistent monitor, 14-day replay (7 in-scope labels incl. settlement, disputes, fraud loss, network latency) | 12 alerts · recall 1.00 (7/7) · precision 0.75 all alerts, 1.00 for confirmed alerts (2+ windows or daily) · 8.9 s for 336 hourly windows | `make eval-monitor` (in-sample: thresholds tuned on this dataset) |
+| Live simulator | ~0.5 s per batch write (bronze + silver + gold rebuild) on 100k rows; processor outage on PRC03 raised a high/critical processor_decline_96_spike alert one simulated hour after the scenario started | smoke test, `tests/test_command_center.py` |
+| UI | all 11 routes render with no console errors in light and dark; alert → recursive investigation and Agent Studio flows run end to end | Playwright screenshots |
+
+Not yet measured: the 100+ case labelled benchmark, latency and cost with Claude, human-correction rate.

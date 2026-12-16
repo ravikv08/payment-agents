@@ -71,6 +71,26 @@ monitor:       trigger (schedule | batch_landed) ─► state (cursor, paused) �
 | Procedural | `PLAYBOOKS` | which dimensions to test, thresholds | — |
 | Checkpoints / monitor state | `checkpoints`, `tasks`, `monitor_state`, `monitor_alerts` | resume, restart recovery | — |
 
+## Command Center (Phase 4)
+
+```
+ Next.js static UI (frontend/out, served at /) ──► /api/v1 (FastAPI, app/api_v1.py)
+     │  SSE: /api/ask (agent runs), /api/v1/live/stream (batches)       │
+     │                                                                  ├─ analytics.py   governed SQL over gold_* tables (query ids)
+     │                                                                  ├─ alerts.py      monitor alerts + impact, severity, owner, action
+     │                                                                  ├─ briefing.py    template briefing (no free-form model text)
+     │                                                                  └─ live.py        simulator: private DB copy → bronze/silver/gold
+     │                                                                                      └─ on each batch: Monitor("ops").run_until()
+```
+- Gold for dashboards: `gold_txn_hourly` (hour × merchant × sponsor bank × network × card category × processor × type),
+  `gold_auth_latency_hourly` (p95 network latency excludes processor-side 96s), `gold_chargeback_daily`, `gold_settlement_daily`.
+- Alerts are decided by deterministic rules (monitor), then sized: lost approvals vs the entity's own 7-day rate × average
+  ticket × take rate, or disputed / unreconciled / fraud value. Delayed settlement funds are shown separately (not a loss).
+- Health score = 100 − 15 per KPI off target − 6 per KPI >10% worse than baseline − 15/8/4 per active critical/high/medium alert.
+- The simulator writes through a privileged `store.write()` path that agent tools cannot reach; agent queries still go
+  through the read-only guard. Every API response carries `simulated: true`.
+- Only decline/approval alerts escalate to the recursive investigator; others go to the owning team or the multi-agent team.
+
 ## Key decisions
 
 1. **Custom state machine over LangGraph.** The graph is small, and we need checkpoint semantics we can test

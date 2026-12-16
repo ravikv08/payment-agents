@@ -51,8 +51,14 @@ Design choice: verdicts are computed from numbers (share of the drop ≥ 50% and
 Claude mode the model only ranks which dimensions to test next (enum-constrained); a cause is called "corroborated"
 only when an independent record (incident log) matches.
 
-## Phase 4: Readiness (PRD week 4)
-- UI: Next.js + TypeScript with SSE execution graph, slow-motion, pattern selector; the PRD screens.
+## Phase 4: Command Center + readiness (PRD week 4)
+Redefined 2026-12-16 as an "Agentic AI Payment Intelligence Command Center" (proposal: https://claude.ai/artifact/L2rU25oAa9UkvAhD1STfN2).
+- 4a DONE commercial data model: card networks (Visa/Mastercard primary), sponsor banks, merchant pricing and fees,
+  top-10 fictional clients with archetype labels (real names only on the Market Context page, never with metrics), demo targets.
+- 4b DONE `/api/v1`: gold-layer analytics, impact-ranked alerts (severity bands, owner, action, workflow, investigation
+  launch), daily briefing with follow-ups, simulated live ingestion with 5 scenarios wired to the persistent monitor.
+- 4c/4d DONE Next.js + TypeScript UI (10 pages + Market Context; light/dark; execution graph and structured summaries).
+- 4e REMAINING readiness:
 - Evaluation: 100+ labelled cases across numeric accuracy, missing data, conflicting findings, unauthorized access,
   injection, tool failure, recursion termination, restart recovery; deterministic checks before the LLM judge;
   model/prompt/tool versions tracked in MLflow; release gate.

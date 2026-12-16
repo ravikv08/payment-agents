@@ -68,8 +68,9 @@ def _user(req: Request) -> str:
     return req.headers.get("x-forwarded-email") or req.headers.get("x-forwarded-user") or "local-user"
 
 
-@app.get("/")
-async def index() -> FileResponse:
+@app.get("/classic")
+async def classic() -> FileResponse:
+    """Phase 1-3 step visualiser, kept for the pattern demos."""
     return FileResponse(STATIC / "index.html")
 
 
@@ -232,3 +233,15 @@ async def memory_findings(entity: str) -> list[dict]:
     from finagent.memory.store import Memory
 
     return Memory(get_checkpoints()).recall(entity, k=10)
+
+
+# --------------------------------------------------------------------------- Command Center UI (static Next.js export)
+UI = Path(__file__).resolve().parents[2] / "frontend" / "out"
+if UI.exists():
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/", StaticFiles(directory=UI, html=True), name="ui")
+else:
+    @app.get("/")
+    async def index() -> FileResponse:
+        return FileResponse(STATIC / "index.html")
