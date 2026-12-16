@@ -119,7 +119,9 @@ async def daily_trend(ctx: ToolContext, a: dict) -> dict:
             FROM {{transactions}} t WHERE {SINCE} AND {W} GROUP BY 1 ORDER BY 1"""
     rows = await ctx.sql(q, {"start": ctx.start(a["days"]), "wallet": a["wallet"]})
     rows = [{**r, "approval_rate": _r(r["approval_rate"]), "approved_usd": _r(r["approved_usd"], 2)} for r in rows]
-    worst = min(rows, key=lambda r: r["approval_rate"]) if rows else None
+    ns = sorted(r["txns"] for r in rows)
+    eligible = [r for r in rows if ns and r["txns"] >= ns[len(ns) // 2] / 2]  # skip thin partial days at the window edge
+    worst = min(eligible, key=lambda r: r["approval_rate"]) if eligible else None
     return {"window_days": a["days"], "wallet": a["wallet"], "days": rows, "worst_day": worst}
 
 
@@ -192,7 +194,7 @@ async def fraud_hotspot_merchants(ctx: ToolContext, a: dict) -> dict:
       "wallet x token age bucket, to locate blind spots such as newly provisioned wallet tokens.",
       {"days": DAYS}, tables=("transactions",), slow=True)
 async def deep_scan_missed_fraud(ctx: ToolContext, a: dict) -> dict:
-    await asyncio.sleep(2.0)  # stands in for a long-running Databricks job / model-scoring batch
+    await asyncio.sleep(ctx.settings.slow_scan_seconds)  # stands in for a long-running Databricks job / scoring batch
     q = f"""SELECT t.wallet,
               CASE WHEN t.token_age_days < 0 THEN 'no_token' WHEN t.token_age_days < 3 THEN '0-2d'
                    WHEN t.token_age_days < 30 THEN '3-29d' ELSE '30d+' END AS token_age,

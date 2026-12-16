@@ -12,4 +12,4 @@ eval:
 run:
 	cd backend && $(PY) -m uvicorn app.main:app --port 8000
 docs:
-	cd backend && $(PY) scripts/render_data_model.py
+	cd backend && $(PY) scripts/render_data_model.py && $(PY) scripts/render_grants.py

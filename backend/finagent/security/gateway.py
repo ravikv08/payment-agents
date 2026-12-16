@@ -27,7 +27,10 @@ AGENT_POLICY: dict[str, dict[str, Any]] = {
                                     "metric_daily", "segment_breakdown", "incident_log"], "blackboard": []},
     # pattern 2: orchestrated specialists
     "orchestrator": {"tools": [], "blackboard": []},
-    "transactions": {"tools": ["txn_volume_summary", "top_merchants", "daily_trend", "decline_breakdown"], "blackboard": []},
+    # Phase 2 benchmark: the plain Transactions specialist missed root causes the single agent found, so the
+    # orchestrator's Transactions specialist now carries the Transaction Intelligence drill-down (same tools).
+    "transactions": {"tools": ["txn_volume_summary", "top_merchants", "daily_trend", "decline_breakdown",
+                               "metric_daily", "segment_breakdown", "incident_log"], "blackboard": []},
     "fraud": {"tools": ["fraud_model_performance", "missed_fraud_breakdown", "fraud_hotspot_merchants",
                         "deep_scan_missed_fraud"], "blackboard": []},
     "chargeback": {"tools": ["chargeback_rate", "chargeback_reasons", "chargeback_merchants"], "blackboard": []},
@@ -119,6 +122,8 @@ class ToolGateway:
             validate_args(tool.input_schema, args)
             bb = {k: scope.blackboard.get(k, {}) for k in AGENT_POLICY[agent]["blackboard"]}
             ctx = ToolContext(self.s, self.store, tool.tables, bb, scope.anchor)
+            if self.s.sim_tool_latency_ms:
+                await asyncio.sleep(self.s.sim_tool_latency_ms / 1000)
             raw = await asyncio.wait_for(tool.fn(ctx, args), timeout=60)
             out, flagged = sanitize_value(raw)
             out["_evidence"] = {"query_ids": [q["query_id"] for q in ctx.queries], "window": evidence_window(args, scope.anchor),

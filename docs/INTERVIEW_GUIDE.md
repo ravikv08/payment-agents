@@ -19,5 +19,13 @@ independent record corroborates it. Demo 2 shows the agent declining to overclai
 
 **Why a custom state machine, not LangGraph?** Small graph, and checkpoint/restart semantics we can test directly.
 
+**Did multi-agent beat single-agent?** Only after a change the benchmark forced. First run: multi-agent won on breadth
+(fraud, disputes) but lost on root cause, because its Transactions specialist could not drill down. Giving it the
+same drill-down fixed that. The numbers are in-sample, which is why Phase 4 adds a held-out set.
+
+**What happens if an agent hangs or the process dies?** Each specialist is a durable task with a timeout, bounded
+retries for transient errors, and first-writer-wins completion. The graph checkpoints after every node, so a restart
+resumes without re-running finished agents or re-spending their tool calls.
+
 **What is not done?** Databricks and Claude runs (credentials pending), the 100+ case benchmark, the Next.js UI,
 recursion and monitoring. Each is in docs/IMPLEMENTATION_PLAN.md with its exit test.

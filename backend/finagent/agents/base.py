@@ -107,6 +107,9 @@ class SpecialistAgent:
                 else:
                     await self._standin(task, run_tool, on_event, res)
                     res.summary = self.narrate(task, res.findings)
+            except (asyncio.TimeoutError, ConnectionError) as e:  # transient: let the task supervisor retry
+                await em.node(self.name, "retrying", f"{type(e).__name__}: {e}")
+                raise
             except Exception as e:  # noqa: BLE001 - one agent failing must not sink the run
                 res.status, res.error = "error", f"{type(e).__name__}: {e}"
             res.latency_ms = round(1000 * (time.perf_counter() - t0), 1)

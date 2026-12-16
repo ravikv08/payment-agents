@@ -15,3 +15,17 @@ if not Path(SETTINGS.local_db_path).exists() or not (Path(SETTINGS.local_db_path
     from finagent.data.generate import generate
     from finagent.data.medallion import build_local
     build_local(generate(100_000, 7), SETTINGS.local_db_path)
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_run_state(tmp_path):
+    """Each test gets its own checkpoint/task store, so fixed run ids never collide across tests or sessions."""
+    from finagent.runtime import checkpoints as cpmod
+    from finagent.runtime.checkpoints import SQLiteCheckpointStore
+    old = cpmod._store
+    cpmod.set_checkpoints(SQLiteCheckpointStore(tmp_path / "cp.db"))
+    yield
+    cpmod.set_checkpoints(old)

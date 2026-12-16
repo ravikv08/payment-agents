@@ -306,4 +306,8 @@ TRANSACTION_INTEL = SpecialistAgent(
     "incident_log to look for corroborating evidence. Distinguish correlation from causation. For every figure, name the "
     "time window it covers.", _ti_plan, _ti_narrate, _ti_followup)
 
+# The orchestrator's Transactions specialist reuses the Transaction Intelligence plan, follow-up and narration
+# (decided from the Phase 2 single-vs-multi benchmark; see docs/EVALUATION.md).
+TRANSACTIONS = SpecialistAgent("transactions", "Transactions Agent", TRANSACTION_INTEL.mission, _ti_plan, _ti_narrate, _ti_followup)
+
 SPECIALISTS = {a.name: a for a in (TRANSACTIONS, FRAUD, CHARGEBACK, SETTLEMENT, COMPLIANCE, DATA_ANALYSIS)}

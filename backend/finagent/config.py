@@ -34,8 +34,11 @@ class Settings:
     token_secret: str = field(default_factory=lambda: _env("FINAGENT_TOKEN_SECRET", "dev-only-rotate-me"))
     token_ttl_seconds: int = field(default_factory=lambda: int(_env("FINAGENT_TOKEN_TTL", "300")))
     audit_log_path: str = field(default_factory=lambda: _env("FINAGENT_AUDIT_LOG", str(ROOT / "data" / "audit.jsonl")))
-    max_tool_calls_per_agent: int = field(default_factory=lambda: int(_env("FINAGENT_MAX_TOOL_CALLS", "8")))
+    max_tool_calls_per_agent: int = field(default_factory=lambda: int(_env("FINAGENT_MAX_TOOL_CALLS", "10")))
     max_rows_per_tool: int = 200
+    # Simulated warehouse round-trip added to every tool call (latency experiments only; 0 = off, reported when on)
+    slow_scan_seconds: float = field(default_factory=lambda: float(_env("FINAGENT_SLOW_SCAN_SECONDS", "2.0")))  # async-tool demo
+    sim_tool_latency_ms: int = field(default_factory=lambda: int(_env("FINAGENT_SIM_TOOL_LATENCY_MS", "0")))
 
     # ---- observability ----------------------------------------------------
     mlflow_experiment: str = field(default_factory=lambda: _env("MLFLOW_EXPERIMENT_NAME", "finagent-poc"))

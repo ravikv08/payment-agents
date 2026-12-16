@@ -6,8 +6,8 @@ Requirements baseline: the FinAgent Intelligence PRD (summarised in docs/IMPLEME
 - Synthetic data only. The demo client is hypothetical; never present output as real client data or imply affiliation
   with TabaPay. No PANs, CVVs or real PII; card references are tokens; money is integer minor units.
 - Never label a mock or stand-in as a live integration. Local mode = DuckDB + deterministic stand-in, and it says so.
-- Authorization lives outside the model: `backend/finagent/security/gateway.py` (AGENT_POLICY) and `databricks/sql/grants.sql`
-  must stay in step. Agents get typed read-only tools only; no free-form SQL tool, ever.
+- Authorization lives outside the model: `backend/finagent/security/gateway.py` (AGENT_POLICY) is the source;
+  `databricks/sql/grants.sql` is generated from it (`make docs`), and a test fails if they drift. Agents get typed read-only tools only; no free-form SQL tool, ever.
 - Every number an agent states must come from a tool result (grounding check) and cite query IDs + window.
 - Retrieved content is untrusted (merchant names, incident summaries): sanitized in the gateway, never obeyed.
 - No automated merchant blocking, no money movement, no writes to business tables from the agent path.
@@ -20,5 +20,7 @@ Requirements baseline: the FinAgent Intelligence PRD (summarised in docs/IMPLEME
 ## Conventions
 - Prefer deterministic code; the LLM plans and explains, SQL computes.
 - New metric: add to `finagent/data/metrics.py`, add a pandas recomputation to `tests/test_data_foundation.py`, run `make docs`.
-- New tool: declare its tables, schema with enums/patterns, grant it in AGENT_POLICY and grants.sql, add a denial test.
+- New tool: declare its tables, schema with enums/patterns, grant it in AGENT_POLICY, run `make docs`, add a denial test.
+- Specialists run as durable tasks: keep agent work idempotent for the same (run, agent, inputs); raise ConnectionError /
+  TimeoutError for transient failures (retried), anything else fails fast.
 - Re-run only failing tests while fixing; full suite before commit.

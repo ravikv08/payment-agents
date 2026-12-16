@@ -31,13 +31,26 @@ from **what deterministic code guarantees** (who may read what, how every number
 
 | Layer | Phase 1 implementation | Scale path |
 |---|---|---|
-| Orchestration | Pattern 1 single agent (`agents/single.py`); Pattern 2 prototype DAG (`agents/orchestrator.py`, `runtime/graph.py`) | Durable DAG with Postgres checkpoints (Phase 2-3) |
+| Orchestration | Pattern 1 single agent (`agents/single.py`); Pattern 2 orchestrator on a checkpointed DAG (`runtime/graph.py`) with every specialist as a durable, supervised task (`runtime/tasks.py`) | Postgres (or Lakebase) via `FINAGENT_PG_DSN`; a queue worker can replace in-process asyncio without changing task semantics |
 | Memory | Working memory = run findings; audit + checkpoints tables defined | Episodic (agent_runs/findings), semantic (metric catalog, policies), procedural (playbooks) in Phase 3 |
 | Model | `llm.py`: Claude Opus 5.5, adaptive thinking, structured outputs, native async tools, server-side fallbacks | Per-agent effort tuning from eval data |
 | Tools | 21 typed read-only tools; each declares its tables; results carry query IDs + window | Metric views in UC; same contracts |
 | Data | Seeded generator → bronze JSON → silver (typed, dedup) → gold; same SQL locally and on Databricks | 1M locally (39 s measured), 10M via the Databricks job |
 | Evaluation | Deterministic ground truth, grounding check, `mlflow.genai.evaluate` (13 seed cases) | 100+ cases, release gate (Phase 4) |
 | Security | Scoped HMAC tokens, static policy, UC grants per agent principal, sanitizer, redaction, hash-chained audit | Per-agent service principals with OAuth M2M; Lakebase/Postgres state |
+
+## Durable execution (Phase 2)
+
+```
+run ─► plan (checkpointed) ─► graph: ready nodes run concurrently ─► checkpoint after each node ─► report ─► review
+                                  │
+                                  └─ node = task record (idempotency key = hash(run, agent, inputs))
+                                       queued ─► running ─► succeeded | failed | timed_out | cancelled
+                                       timeout ─► retry transient errors (bounded, backoff) ─► first writer wins
+```
+Restart: `resume=True` (or `POST /api/runs/{id}/resume`) reloads the last checkpoint and the task table; finished
+agents are restored, not re-run. Cancellation propagates to every in-flight task. A failed specialist yields a
+`partial` run whose report names what is missing.
 
 ## Key decisions
 

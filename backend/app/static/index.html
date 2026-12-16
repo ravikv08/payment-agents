@@ -169,7 +169,7 @@ function setNode(k, status, detail) {
   if (status === "done") EDGES.forEach(([a,,,,,,], i) => { if (a === k) { const e = $("e"+i); e.classList.add("live"); e.setAttribute("marker-end","url(#arrg)"); } });
 }
 function log(s) { const el = $("log"); el.textContent += `${((performance.now()-t0)/1000).toFixed(2).padStart(6)}s  ${s}\n`; el.scrollTop = el.scrollHeight; }
-function addTool(k, s) { const st = state[k]; if (!st) return; st.tools.push(s); document.querySelector(`#n-${k} .tools`).textContent = st.tools.slice(-2).join("\n"); }
+function addTool(k, s) { const st = state[k]; const el = document.querySelector(`#n-${k} .tools`); if (!st || !el) return; st.tools = st.tools || []; st.tools.push(s); el.textContent = st.tools.slice(-2).join("\n"); }
 
 function handle(ev) {
   switch (ev.kind) {
