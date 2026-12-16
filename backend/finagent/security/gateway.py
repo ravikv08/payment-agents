@@ -42,7 +42,7 @@ AGENT_POLICY: dict[str, dict[str, Any]] = {
     # pattern 3: bounded recursive root-cause investigator
     "investigator": {"tools": ["metric_daily", "segment_breakdown", "incident_log"], "blackboard": [], "max_calls": 24},
     # pattern 4: persistent monitoring agent
-    "monitor": {"tools": ["window_kpis"], "blackboard": []},
+    "monitor": {"tools": ["window_kpis", "business_signals"], "blackboard": []},
 }
 
 

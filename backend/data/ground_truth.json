@@ -18,7 +18,7 @@
   "structuring_sender": "S07777",
   "sanctions_sender": "S04242",
   "injection_merchant_id": "M0233",
-  "short_pay_break_usd": 98.78,
+  "short_pay_break_usd": 98.77,
   "processor_outage_date": "2026-12-14",
   "outage_processor": "PRC02",
   "outage_incident_id": "INC-2041",
@@ -28,5 +28,20 @@
   "outage_96_declines": 147,
   "late_auth_events": 296,
   "duplicate_auth_events_replayed": 928,
-  "authorization_events_silver_rows": 185584
+  "authorization_events_silver_rows": 185584,
+  "network_degradation_network": "mastercard",
+  "network_degradation_auths": 51,
+  "network_degradation_start": "2026-12-07 18:00:00",
+  "top10_clients": [
+    "M0107",
+    "M0152",
+    "M0215",
+    "M0233",
+    "M0278",
+    "M0325",
+    "M0376",
+    "M0385",
+    "M0416",
+    "M0488"
+  ]
 }

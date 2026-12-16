@@ -22,6 +22,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from app import api_v1
 from finagent.agents.investigator import investigate
 from finagent.agents.monitor import Monitor
 from finagent.agents.orchestrator import run_question
@@ -41,13 +42,25 @@ EXAMPLES = [
 ]
 
 SETTINGS.check_production_safety()
-app = FastAPI(title="FinAgent Intelligence", version="0.3.0")
+app = FastAPI(title="FinAgent Intelligence", version="0.4.0")
+app.include_router(api_v1.router)
+
+
+@app.on_event("startup")
+async def _startup() -> None:
+    asyncio.get_event_loop().create_task(api_v1.start_runtime())
+
+
+@app.on_event("shutdown")
+async def _shutdown() -> None:
+    await api_v1.stop_runtime()
 
 
 class Ask(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     slow_motion: float = Field(default=0.0, ge=0.0, le=5.0)
     pattern: Literal["single", "orchestrator", "investigator"] = "single"
+    alert_id: str | None = Field(default=None, max_length=200)
 
 
 def _user(req: Request) -> str:
@@ -87,6 +100,8 @@ async def ask(body: Ask, req: Request) -> StreamingResponse:
 
     async def runner() -> None:
         try:
+            if body.alert_id:  # launched from an alert: link the run so its findings become the alert's evidence
+                Monitor(api_v1.OPS).link_run(body.alert_id, em.run_id, user)
             if body.pattern == "investigator":
                 day = re.search(r"\b(20\d\d-\d\d-\d\d)\b", body.question)
                 await investigate(body.question, day=day.group(1) if day else None, emitter=em, user=user)

@@ -86,7 +86,7 @@ async def txn_volume_summary(ctx: ToolContext, a: dict) -> dict:
               SUM(CASE WHEN t.status='approved' THEN (t.amount_minor / 100.0) ELSE 0 END) AS approved_usd,
               AVG((t.amount_minor / 100.0)) AS avg_ticket_usd,
               MEDIAN(t.funds_available_seconds) AS median_funds_available_s
-            FROM {{transactions}} t WHERE {SINCE} AND {W} GROUP BY t.txn_type ORDER BY approved_usd DESC"""
+            FROM {{transactions}} t WHERE {SINCE} AND {W} GROUP BY t.txn_type ORDER BY approved_usd DESC, 1, 2"""
     rows = await ctx.sql(q, p)
     tot = sum(r["txns"] for r in rows)
     appr = sum(r["txns"] * r["approval_rate"] for r in rows)
@@ -104,7 +104,7 @@ async def top_merchants(ctx: ToolContext, a: dict) -> dict:
               AVG(CASE WHEN t.status='approved' THEN 1.0 ELSE 0.0 END) AS approval_rate
             FROM {{transactions}} t JOIN {{merchants}} m ON t.merchant_id = m.merchant_id
             WHERE {SINCE} AND {W} GROUP BY m.merchant_id, m.merchant_name, m.segment
-            ORDER BY approved_usd DESC LIMIT {int(a['limit'])}"""
+            ORDER BY approved_usd DESC, 1, 2 LIMIT {int(a['limit'])}"""
     rows = await ctx.sql(q, {"start": ctx.start(a["days"]), "wallet": a["wallet"]})
     return {"window_days": a["days"], "merchants": [{**r, "approved_usd": _r(r["approved_usd"], 2),
                                                       "approval_rate": _r(r["approval_rate"])} for r in rows]}
@@ -131,7 +131,7 @@ async def decline_breakdown(ctx: ToolContext, a: dict) -> dict:
     p = {"start": ctx.start(a["days"]), "wallet": a["wallet"]}
     q = f"""SELECT t.decline_code, t.decline_reason, COUNT(*) AS declines
             FROM {{transactions}} t WHERE {SINCE} AND {W} AND t.status='declined'
-            GROUP BY 1, 2 ORDER BY declines DESC"""
+            GROUP BY 1, 2 ORDER BY declines DESC, 1, 2"""
     rows = await ctx.sql(q, p)
     q2 = f"""SELECT t.decline_code, CAST(t.txn_ts AS DATE) AS day, COUNT(*) AS n
              FROM {{transactions}} t WHERE {SINCE} AND {W} AND t.status='declined' GROUP BY 1, 2"""
@@ -172,7 +172,7 @@ async def missed_fraud_breakdown(ctx: ToolContext, a: dict) -> dict:
     q = f"""SELECT t.wallet, t.fraud_type, COUNT(*) AS missed_txns, SUM((t.amount_minor / 100.0)) AS missed_usd,
               AVG(t.fraud_score) AS avg_score
             FROM {{transactions}} t WHERE {SINCE} AND t.is_fraud AND NOT t.model_flagged
-            GROUP BY 1, 2 ORDER BY missed_usd DESC"""
+            GROUP BY 1, 2 ORDER BY missed_usd DESC, 1, 2"""
     rows = await ctx.sql(q, {"start": ctx.start(a["days"])})
     return {"window_days": a["days"], "segments": [{**r, "missed_usd": _r(r["missed_usd"], 2),
                                                     "avg_score": _r(r["avg_score"], 3)} for r in rows]}
@@ -184,7 +184,7 @@ async def fraud_hotspot_merchants(ctx: ToolContext, a: dict) -> dict:
     q = f"""SELECT m.merchant_id, m.merchant_name, m.segment, COUNT(*) AS fraud_txns, SUM((t.amount_minor / 100.0)) AS fraud_usd,
               AVG(CASE WHEN t.model_flagged THEN 1.0 ELSE 0.0 END) AS share_caught
             FROM {{transactions}} t JOIN {{merchants}} m ON t.merchant_id = m.merchant_id
-            WHERE {SINCE} AND t.is_fraud GROUP BY 1, 2, 3 ORDER BY fraud_txns DESC LIMIT {int(a['limit'])}"""
+            WHERE {SINCE} AND t.is_fraud GROUP BY 1, 2, 3 ORDER BY fraud_txns DESC, 1, 2 LIMIT {int(a['limit'])}"""
     rows = await ctx.sql(q, {"start": ctx.start(a["days"])})
     return {"window_days": a["days"], "merchants": [{**r, "fraud_usd": _r(r["fraud_usd"], 2),
                                                      "share_caught": _r(r["share_caught"])} for r in rows]}
@@ -232,7 +232,7 @@ async def chargeback_reasons(ctx: ToolContext, a: dict) -> dict:
     rows = await ctx.sql("""SELECT c.network, c.reason_code, c.reason_category, c.reason_description,
               COUNT(*) AS disputes, SUM((c.amount_minor / 100.0)) AS disputed_usd
             FROM {chargebacks} c WHERE c.dispute_ts >= CAST(:start AS TIMESTAMP)
-            GROUP BY 1, 2, 3, 4 ORDER BY disputes DESC""", {"start": ctx.start(a["days"])})
+            GROUP BY 1, 2, 3, 4 ORDER BY disputes DESC, 1, 2""", {"start": ctx.start(a["days"])})
     tot = sum(r["disputes"] for r in rows) or 1
     return {"window_days": a["days"], "reasons": [{**r, "disputed_usd": _r(r["disputed_usd"], 2),
                                                    "share": _r(r["disputes"] / tot)} for r in rows]}

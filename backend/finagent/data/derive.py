@@ -37,6 +37,9 @@ def derive_tables(rng: np.random.Generator, t: pd.DataFrame, cb: pd.DataFrame, s
     auth = pd.concat([req, rsp, rev], ignore_index=True)
     auth = auth[auth.event_ts <= pd.Timestamp(anchor)].sort_values("event_ts", kind="stable").reset_index(drop=True)
     auth.insert(0, "event_id", [f"AE{i:010d}" for i in range(1, len(auth) + 1)])
+    from finagent.data.commercial import network_degradation
+    from finagent.data.generate import SEED
+    auth, a13 = network_degradation(auth, t, anchor, SEED)  # A13, own RNG stream
 
     # A11 late events / A12 duplicate replays (bronze-only phenomena; silver must absorb them)
     day_lo = pd.Timestamp(anchor.date() - timedelta(days=2))
@@ -59,15 +62,7 @@ def derive_tables(rng: np.random.Generator, t: pd.DataFrame, cb: pd.DataFrame, s
     refunds.insert(0, "refund_id", [f"RF{i:07d}" for i in range(1, len(refunds) + 1)])
 
     # ---- processing_fees (deterministic schedule, integer minor units; one row per approved txn)
-    a = t[t.status == "approved"]
-    am = a.amount_minor.to_numpy()
-    is_card_pay = a.txn_type.isin(["card_purchase", "pull_from_card"]).to_numpy()
-    fees = pd.DataFrame({
-        "fee_id": [f"FEE{i:09d}" for i in range(1, len(a) + 1)], "txn_id": a.txn_id.to_numpy(),
-        "processor_id": a.processor_id.to_numpy(), "fee_ts": a.txn_ts.to_numpy(),
-        "interchange_minor": np.where(is_card_pay, am * 150 // 10_000 + 10, 0).astype(np.int64),
-        "network_fee_minor": np.where(a.network.to_numpy() != "bank_rail", am * 13 // 10_000 + 2, 3).astype(np.int64),
-        "processor_fee_minor": (am * 10 // 10_000 + 5).astype(np.int64), "currency": "USD"})
+    fees = fee_schedule(t[t.status == "approved"], [f"FEE{i:09d}" for i in range(1, int((t.status == "approved").sum()) + 1)])
 
     # ---- fraud_events (confirmed fraud with label lag) and fraud_alerts (model alerts with disposition)
     f = t[t.is_fraud]
@@ -126,8 +121,22 @@ def derive_tables(rng: np.random.Generator, t: pd.DataFrame, cb: pd.DataFrame, s
         "outage_96_declines": int(((card.decline_code == "96") & (cday == out_day)).sum()),
         "late_auth_events": int(late.sum()), "duplicate_auth_events_replayed": int(len(replays)),
         "authorization_events_silver_rows": int(len(auth)),
+        "network_degradation_network": "mastercard", "network_degradation_auths": a13["affected_auths"],
+        "network_degradation_start": str(a13["start"]), "_a13": a13,
     }
     tables = {"processors": processors, "networks": networks, "authorization_events": auth, "refunds": refunds,
               "processing_fees": fees, "fraud_events": fe, "fraud_alerts": alerts, "dispute_events": de,
               "reconciliation_records": rec, "system_incidents": incidents}
     return tables, {"authorization_events": replays}, {"authorization_events": delay}, gt
+
+
+def fee_schedule(a: pd.DataFrame, fee_ids: list[str]) -> pd.DataFrame:
+    """Deterministic cost schedule per approved transaction (integer cents). Shared by the batch build and the live simulator."""
+    am = a.amount_minor.to_numpy()
+    is_card_pay = a.txn_type.isin(["card_purchase", "pull_from_card"]).to_numpy()
+    return pd.DataFrame({
+        "fee_id": fee_ids, "txn_id": a.txn_id.to_numpy(),
+        "processor_id": a.processor_id.to_numpy(), "fee_ts": a.txn_ts.to_numpy(),
+        "interchange_minor": np.where(is_card_pay, am * 150 // 10_000 + 10, 0).astype(np.int64),
+        "network_fee_minor": np.where(a.network.to_numpy() != "bank_rail", am * 13 // 10_000 + 2, 3).astype(np.int64),
+        "processor_fee_minor": (am * 10 // 10_000 + 5).astype(np.int64), "currency": "USD"})

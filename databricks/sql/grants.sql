@@ -63,9 +63,13 @@ GRANT USE SCHEMA ON SCHEMA IDENTIFIER(:catalog || '.' || :schema) TO `finagent-i
 GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.system_incidents') TO `finagent-investigator-sp`;
 GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.transactions') TO `finagent-investigator-sp`;
 
--- monitor: tools window_kpis
+-- monitor: tools window_kpis, business_signals
 GRANT USE CATALOG ON CATALOG IDENTIFIER(:catalog) TO `finagent-monitor-sp`;
 GRANT USE SCHEMA ON SCHEMA IDENTIFIER(:catalog || '.' || :schema) TO `finagent-monitor-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_auth_latency_hourly') TO `finagent-monitor-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_chargeback_daily') TO `finagent-monitor-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_settlement_daily') TO `finagent-monitor-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_txn_hourly') TO `finagent-monitor-sp`;
 GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.transactions') TO `finagent-monitor-sp`;
 
 -- Nobody on the agent path is granted bronze_*, cards, anomaly_labels or eval_ground_truth.

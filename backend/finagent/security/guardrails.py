@@ -84,3 +84,14 @@ def sanitize_value(v: Any) -> tuple[Any, bool]:
             f |= ff
         return out_l, f
     return v, False
+
+
+def safe_display_name(v: str | None) -> tuple[str, bool]:
+    """Display form of an untrusted name: text before any instruction-like content, flagged if anything was cut."""
+    if not v:
+        return "", False
+    m = INJECTION.search(v)
+    if not m:
+        return v.replace("<", "&lt;").replace(">", "&gt;"), False
+    head = v[: m.start()].strip(" .,:;-").replace("<", "&lt;").replace(">", "&gt;")
+    return (head or "[name withheld]"), True

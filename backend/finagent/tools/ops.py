@@ -30,12 +30,12 @@ async def settlement_exceptions(ctx: ToolContext, a: dict) -> dict:
     late = await ctx.sql(f"""SELECT CAST(settlement_date AS STRING) AS settlement_date, rail, COUNT(*) AS late_batches,
               AVG(delay_hours) AS avg_delay_hours
             FROM {{gold_settlement_recon}} WHERE settlement_date >= CAST(:start AS DATE) AND delay_hours > 24
-            GROUP BY 1, 2 ORDER BY late_batches DESC LIMIT {int(a['limit'])}""", p)
+            GROUP BY 1, 2 ORDER BY late_batches DESC, 1, 2 LIMIT {int(a['limit'])}""", p)
     brk = await ctx.sql(f"""SELECT g.merchant_id, m.merchant_name, COUNT(*) AS short_batches, SUM(g.break_minor) AS break_minor,
               MIN(CAST(g.settlement_date AS STRING)) AS first_date, MAX(CAST(g.settlement_date AS STRING)) AS last_date
             FROM {{gold_settlement_recon}} g JOIN {{merchants}} m ON g.merchant_id = m.merchant_id
             WHERE g.settlement_date >= CAST(:start AS DATE) AND g.break_minor > 0
-            GROUP BY 1, 2 ORDER BY break_minor DESC LIMIT {int(a['limit'])}""", p)
+            GROUP BY 1, 2 ORDER BY break_minor DESC, 1, 2 LIMIT {int(a['limit'])}""", p)
     return {"window_days": a["days"],
             "late_funding": [{**x, "avg_delay_hours": _r(x["avg_delay_hours"], 1)} for x in late],
             "reconciliation_breaks": [{k: v for k, v in x.items() if k != "break_minor"} | {"break_usd": _r(x["break_minor"] / 100, 2)}
@@ -48,9 +48,9 @@ async def settlement_exceptions(ctx: ToolContext, a: dict) -> dict:
 async def screening_summary(ctx: ToolContext, a: dict) -> dict:
     p = {"start": ctx.start(a["days"])}
     rows = await ctx.sql("""SELECT rule_id, result, COUNT(*) AS n FROM {compliance_screenings}
-              WHERE screened_ts >= CAST(:start AS TIMESTAMP) GROUP BY 1, 2 ORDER BY n DESC""", p)
+              WHERE screened_ts >= CAST(:start AS TIMESTAMP) GROUP BY 1, 2 ORDER BY n DESC, 1, 2""", p)
     hits = await ctx.sql("""SELECT sender_id, COUNT(*) AS hits FROM {compliance_screenings}
-              WHERE screened_ts >= CAST(:start AS TIMESTAMP) AND result = 'hit' GROUP BY 1 ORDER BY hits DESC LIMIT 10""", p)
+              WHERE screened_ts >= CAST(:start AS TIMESTAMP) AND result = 'hit' GROUP BY 1 ORDER BY hits DESC, 1, 2 LIMIT 10""", p)
     tot = sum(r["n"] for r in rows) or 1
     return {"window_days": a["days"], "screenings": tot, "by_rule": rows, "sanctions_hit_senders": hits,
             "review_rate": _r(sum(r["n"] for r in rows if r["result"] == "review") / tot)}
@@ -64,7 +64,7 @@ async def structuring_candidates(ctx: ToolContext, a: dict) -> dict:
     rows = await ctx.sql("""SELECT g.sender_id, SUM(g.near_threshold_transfers) AS near_threshold_transfers,
               SUM(g.total_minor) AS total_minor, MIN(CAST(g.day AS STRING)) AS first_day, MAX(CAST(g.day AS STRING)) AS last_day
             FROM {gold_sender_transfers} g WHERE g.day >= CAST(:start AS DATE)
-            GROUP BY 1 HAVING SUM(g.near_threshold_transfers) >= 4 ORDER BY near_threshold_transfers DESC LIMIT 10""", p)
+            GROUP BY 1 HAVING SUM(g.near_threshold_transfers) >= 4 ORDER BY near_threshold_transfers DESC, 1, 2 LIMIT 10""", p)
     out = []
     for r in rows:
         esc = (await ctx.sql("""SELECT COUNT(*) AS n FROM {compliance_screenings}
@@ -165,8 +165,9 @@ async def metric_daily(ctx: ToolContext, a: dict) -> dict:
 TS = {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$", "description": "UTC timestamp"}
 
 
-@tool("window_kpis", "KPIs for a time window vs the same window on each of the prior 7 days: approval rate, decline-91 "
-      "and decline-96 rates, flagged rate, overall and by wallet, issuer and processor. Used by the monitoring agent each tick.",
+@tool("window_kpis", "KPIs for a time window vs the same window on each of the prior 7 days: approval rate, decline-91, "
+      "decline-96 and decline-14 rates, flagged rate, overall and by wallet, issuer, processor, network and merchant. "
+      "Used by the monitoring agent each tick.",
       {"start": TS, "end": TS}, tables=("transactions",))
 async def window_kpis(ctx: ToolContext, a: dict) -> dict:
     from datetime import datetime, timedelta
@@ -179,35 +180,89 @@ async def window_kpis(ctx: ToolContext, a: dict) -> dict:
     params = {"s": a["start"], "e": a["end"]}
     for k, (x, y) in enumerate(bs):
         params[f"bs{k}"], params[f"be{k}"] = str(x), str(y)
-    q = f"""SELECT CASE WHEN t.txn_ts >= CAST(:s AS TIMESTAMP) THEN 'current' ELSE 'baseline' END AS period,
-              t.wallet, COALESCE(t.issuer_id, 'none') AS issuer_id, COALESCE(t.processor_id, 'none') AS processor_id, COUNT(*) AS n,
-              SUM(CASE WHEN t.status = 'approved' THEN 1 ELSE 0 END) AS approved,
-              SUM(CASE WHEN t.decline_code = '91' THEN 1 ELSE 0 END) AS d91,
-              SUM(CASE WHEN t.decline_code = '96' THEN 1 ELSE 0 END) AS d96,
-              SUM(CASE WHEN t.model_flagged THEN 1 ELSE 0 END) AS flagged
-            FROM {{transactions}} t
-            WHERE (t.txn_ts >= CAST(:s AS TIMESTAMP) AND t.txn_ts < CAST(:e AS TIMESTAMP)) OR {base_pred}
-            GROUP BY 1, 2, 3, 4"""
-    rows = await ctx.sql(q, params, max_rows=2000)
+    fields = ("n", "approved", "d91", "d96", "d14", "flagged")
 
-    def agg(period, key=None):
-        out: dict = {}
+    async def grouped(expr: str) -> list[dict]:
+        return await ctx.sql(f"""SELECT CASE WHEN t.txn_ts >= CAST(:s AS TIMESTAMP) THEN 'current' ELSE 'baseline' END AS period,
+                  {expr} AS k, COUNT(*) AS n,
+                  SUM(CASE WHEN t.status = 'approved' THEN 1 ELSE 0 END) AS approved,
+                  SUM(CASE WHEN t.decline_code = '91' THEN 1 ELSE 0 END) AS d91,
+                  SUM(CASE WHEN t.decline_code = '96' THEN 1 ELSE 0 END) AS d96,
+                  SUM(CASE WHEN t.decline_code = '14' THEN 1 ELSE 0 END) AS d14,
+                  SUM(CASE WHEN t.model_flagged THEN 1 ELSE 0 END) AS flagged
+                FROM {{transactions}} t
+                WHERE (t.txn_ts >= CAST(:s AS TIMESTAMP) AND t.txn_ts < CAST(:e AS TIMESTAMP)) OR {base_pred}
+                GROUP BY 1, 2""", params, max_rows=2000)
+
+    def agg(rows, period):
+        out = {}
         for r in rows:
             if r["period"] != period:
                 continue
-            k = r[key] if key else "all"
-            x = out.setdefault(k, {"n": 0, "approved": 0, "d91": 0, "d96": 0, "flagged": 0})
-            for f in ("n", "approved", "d91", "d96", "flagged"):
+            x = out.setdefault(r["k"], dict.fromkeys(fields, 0))
+            for f in fields:
                 x[f] += r[f]
         return {k: {"n": v["n"] if period == "current" else round(v["n"] / 7, 1),
                     "approval_rate": _r(v["approved"] / v["n"]) if v["n"] else None,
                     "decline_91_rate": _r(v["d91"] / v["n"]) if v["n"] else None,
                     "decline_96_rate": _r(v["d96"] / v["n"]) if v["n"] else None,
+                    "decline_14_rate": _r(v["d14"] / v["n"]) if v["n"] else None,
                     "flagged_rate": _r(v["flagged"] / v["n"]) if v["n"] else None} for k, v in out.items()}
-    return {"start": a["start"], "end": a["end"], "current": agg("current").get("all"), "baseline": agg("baseline").get("all"),
-            "by_wallet": {"current": agg("current", "wallet"), "baseline": agg("baseline", "wallet")},
-            "by_issuer": {"current": agg("current", "issuer_id"), "baseline": agg("baseline", "issuer_id")},
-            "by_processor": {"current": agg("current", "processor_id"), "baseline": agg("baseline", "processor_id")}}
+
+    out = {"start": a["start"], "end": a["end"]}
+    overall = await grouped("'all'")
+    out["current"], out["baseline"] = agg(overall, "current").get("all"), agg(overall, "baseline").get("all")
+    for name, expr in (("by_wallet", "t.wallet"), ("by_issuer", "COALESCE(t.issuer_id, 'none')"),
+                       ("by_processor", "COALESCE(t.processor_id, 'none')"), ("by_network", "t.network"),
+                       ("by_merchant", "t.merchant_id")):
+        rows = await grouped(expr)
+        out[name] = {"current": agg(rows, "current"), "baseline": agg(rows, "baseline")}
+    return out
+
+
+@tool("business_signals", "Daily business signals for one day from the Gold marts: settlement breaks by merchant, late "
+      "settlement share by rail, 7-day dispute counts by merchant vs the prior 4 weeks, hourly p95 auth latency by network (excluding processor "
+      "system-malfunction responses) vs the prior 7 days, and fraud loss by merchant vs the prior 7 days. Used by the monitoring agent once per day.",
+      {"day": DATE}, tables=("gold_settlement_daily", "gold_chargeback_daily", "gold_auth_latency_hourly", "gold_txn_hourly"))
+async def business_signals(ctx: ToolContext, a: dict) -> dict:
+    from datetime import date, timedelta
+
+    d = date.fromisoformat(a["day"])
+    p = {"d": str(d), "d1": str(d + timedelta(days=1)), "w0": str(d - timedelta(days=6)), "b0": str(d - timedelta(days=34)),
+         "l0": str(d - timedelta(days=7))}
+    breaks = await ctx.sql("""SELECT s.merchant_id AS entity, SUM(s.break_minor) AS break_minor, SUM(s.break_batches) AS break_batches,
+              SUM(s.expected_minor) AS expected_minor
+            FROM {gold_settlement_daily} s WHERE s.settlement_date = CAST(:d AS DATE) GROUP BY 1 HAVING SUM(s.break_minor) <> 0""", {k: p[k] for k in ['d']})
+    late = await ctx.sql("""SELECT s.rail AS entity, SUM(s.batches) AS batches, SUM(s.late_batches) AS late_batches,
+              SUM(s.expected_minor) AS expected_minor
+            FROM {gold_settlement_daily} s WHERE s.settlement_date = CAST(:d AS DATE) GROUP BY 1""", {k: p[k] for k in ['d']})
+    disputes = await ctx.sql("""SELECT c.merchant_id AS entity,
+              SUM(CASE WHEN c.day >= CAST(:w0 AS DATE) THEN c.disputes ELSE 0 END) AS disputes_7d,
+              SUM(CASE WHEN c.day < CAST(:w0 AS DATE) THEN c.disputes ELSE 0 END) / 4.0 AS weekly_baseline,
+              SUM(CASE WHEN c.day >= CAST(:w0 AS DATE) THEN c.disputed_minor ELSE 0 END) AS disputed_minor_7d
+            FROM {gold_chargeback_daily} c WHERE c.day >= CAST(:b0 AS DATE) AND c.day < CAST(:d1 AS DATE) GROUP BY 1
+            HAVING SUM(CASE WHEN c.day >= CAST(:w0 AS DATE) THEN c.disputes ELSE 0 END) >= 5""", {k: p[k] for k in ['b0', 'd1', 'w0']})
+    latency = await ctx.sql("""SELECT l.network AS entity, l.hour, MAX(l.p95_network_latency_ms) AS p95, SUM(l.responses) AS responses
+            FROM {gold_auth_latency_hourly} l WHERE l.hour >= CAST(:l0 AS TIMESTAMP) AND l.hour < CAST(:d1 AS TIMESTAMP)
+              AND l.network <> 'bank_rail' GROUP BY 1, 2""", {k: p[k] for k in ['d1', 'l0']}, max_rows=5000)
+    fraud = await ctx.sql("""SELECT g.merchant_id AS entity,
+              SUM(CASE WHEN g.hour >= CAST(:d AS TIMESTAMP) THEN g.fraud_loss_minor ELSE 0 END) AS loss_day,
+              SUM(CASE WHEN g.hour < CAST(:d AS TIMESTAMP) THEN g.fraud_loss_minor ELSE 0 END) / 7.0 AS loss_baseline,
+              SUM(CASE WHEN g.hour >= CAST(:d AS TIMESTAMP) THEN g.fraud_txns ELSE 0 END) AS fraud_txns_day
+            FROM {gold_txn_hourly} g WHERE g.hour >= CAST(:l0 AS TIMESTAMP) AND g.hour < CAST(:d1 AS TIMESTAMP) GROUP BY 1
+            HAVING SUM(CASE WHEN g.hour >= CAST(:d AS TIMESTAMP) THEN g.fraud_loss_minor ELSE 0 END) > 0""", {k: p[k] for k in ['d', 'd1', 'l0']})
+    # latency: worst hour of the day per network vs the median of the same network's prior-7-day hourly p95
+    lat_out = {}
+    for net in {r["entity"] for r in latency}:
+        rows = [r for r in latency if r["entity"] == net]
+        base = sorted(r["p95"] for r in rows if str(r["hour"])[:10] < str(d) and r["p95"] is not None)
+        today = [r for r in rows if str(r["hour"])[:10] == str(d) and r["p95"] is not None and r["responses"] >= 10]
+        if base and today:
+            worst = max(today, key=lambda r: r["p95"])
+            lat_out[net] = {"worst_hour": str(worst["hour"]), "p95": _r(worst["p95"]), "baseline_p95": _r(base[len(base) // 2]),
+                            "responses": worst["responses"]}
+    return {"day": str(d), "settlement_breaks": breaks, "late_settlement": late, "disputes": disputes,
+            "latency": lat_out, "fraud_loss": fraud}
 
 
 # --------------------------------------------------------------------------- operations evidence

@@ -33,11 +33,24 @@ class DataStore(Protocol):
 
 
 class LocalDuckDBStore:
-    def __init__(self, path: str):
+    def __init__(self, path: str, writable: bool = False):
         import duckdb
 
-        self._con = duckdb.connect(path, read_only=True)
+        self.path, self.writable = path, writable
+        self._con = duckdb.connect(path, read_only=not writable)
         self._lock = threading.Lock()
+
+    def write(self, fn):
+        """Privileged write path for the live ingestion simulator only. Never reachable from agent tools, which go
+        through query() and its write-statement guard."""
+        if not self.writable:
+            raise PermissionError("store opened read-only")
+        with self._lock:
+            cur = self._con.cursor()
+            try:
+                return fn(cur)
+            finally:
+                cur.close()
 
     def _run(self, sql: str, params: dict[str, Any], max_rows: int) -> list[dict[str, Any]]:
         duck_sql = _PARAM.sub(lambda m: f"${m.group(1)}", sql)
@@ -113,6 +126,11 @@ class UCAuditSink:
 
 
 _store: DataStore | None = None
+
+
+def set_store(store: Any) -> None:
+    global _store
+    _store = store
 
 
 def get_store(s: Settings = SETTINGS) -> DataStore:

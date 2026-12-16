@@ -14,3 +14,4 @@ backend/mlflow.db
 .databricks/
 .env
 *.secret
+backend/data/live/

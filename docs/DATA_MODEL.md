@@ -10,7 +10,7 @@ never a PAN, never a CVV); money is integer minor units (`*_minor`, cents).
 * Default scale: 100,000 transactions (`--rows` scales to 1M locally, 10M on Databricks).
 * Layers: `bronze_<table>` (raw JSON payload + ingest metadata, append-only) → `<table>` silver (typed, de-duplicated
   on the business key, `ingested_at` kept) → `gold_*` aggregates. Same SQL on DuckDB (local) and Databricks SQL.
-* Every silver table has `ingested_at`. Business time columns: `transactions.txn_ts`, `authorization_events.event_ts`, `refunds.refund_ts`, `processing_fees.fee_ts`, `fraud_events.confirmed_ts`, `fraud_alerts.alert_ts`, `chargebacks.dispute_ts`, `dispute_events.event_ts`, `settlements.funded_ts`, `reconciliation_records.reconciled_ts`, `compliance_screenings.screened_ts`, `system_incidents.start_ts`.
+* Every silver table has `ingested_at`. Business time columns: `transactions.txn_ts`, `authorization_events.event_ts`, `refunds.refund_ts`, `processing_fees.fee_ts`, `fraud_events.confirmed_ts`, `fraud_alerts.alert_ts`, `chargebacks.dispute_ts`, `dispute_events.event_ts`, `settlements.funded_ts`, `reconciliation_records.reconciled_ts`, `compliance_screenings.screened_ts`, `system_incidents.start_ts`, `network_status_events.start_ts`.
 * Operational tables created empty and written by the runtime: `agent_runs`, `agent_findings`, `evaluation_results`,
   `agent_audit` (Databricks).
 
@@ -68,6 +68,7 @@ Observations recorded but not failures: `bronze_auth_duplicates_absorbed`, `late
 | A10 | processor_outage | processor `PRC02` | 2026-12-14 10:00 → 2026-12-14 16:00 | transactions | Card authorisations via one processor fail with 96 (system malfunction); an incident record exists |
 | A11 | late_auth_events | processor `PRC04` | 2026-12-13 00:00 → 2026-12-14 00:00 | data_platform | Authorisation events from one processor land in bronze 26-40 hours late |
 | A12 | duplicate_events | table `authorization_events` | 2026-12-15 23:59 → 2026-12-15 23:59 | data_platform | 0.5% of authorisation events replayed into bronze with the same event_id |
+| A13 | network_latency_degradation | network `mastercard` | 2026-12-07 18:00 → 2026-12-07 20:00 | networks | Mastercard authorisation latency 4-9x normal for 2 hours; no declines; a network status event exists |
 
 ## Tables (silver data contract)
 
@@ -85,7 +86,7 @@ Observations recorded but not failures: `bronze_auth_duplicates_absorbed`, `late
 | `processor_id` | STRING | FK processors |
 | `sender_id` | STRING | originating customer |
 | `txn_type` | STRING | push_to_card/pull_from_card/a2a_transfer/card_purchase |
-| `rail` | STRING | visa_direct/mastercard_send/rtp/fednow/ach/discover_net |
+| `rail` | STRING | visa_direct/mastercard_send/amex_net/discover_net/rtp/fednow/ach |
 | `network` | STRING | card network or bank_rail |
 | `wallet` | STRING | apple_pay/google_pay/samsung_pay/none |
 | `channel` | STRING | api/mobile_sdk/web |
@@ -124,6 +125,14 @@ Observations recorded but not failures: `bronze_auth_duplicates_absorbed`, `late
 | `country` | STRING | ISO country |
 | `risk_tier` | STRING | low/medium/high |
 | `onboarded_at` | DATE | onboarding date |
+| `sponsor_bank_id` | STRING | FK sponsor_banks |
+| `archetype` | STRING | business archetype label |
+| `push_fee_minor` | BIGINT | fixed price per push / A2A (cents) |
+| `push_fee_bps` | BIGINT | price per push / A2A (basis points) |
+| `pull_fee_bps` | BIGINT | price on pulls / purchases (basis points) |
+| `pull_fee_fixed_minor` | BIGINT | fixed price on pulls / purchases (cents) |
+| `pricing_plan` | STRING | enterprise/growth/standard |
+| `client_tier` | STRING | top10/standard |
 
 **`processors`** (PK `processor_id`)
 
@@ -140,6 +149,7 @@ Observations recorded but not failures: `bronze_auth_duplicates_absorbed`, `late
 | `network_id` | STRING | PK |
 | `network_name` | STRING | display name |
 | `network_type` | STRING | card/bank |
+| `network_role` | STRING | primary/secondary/rails |
 
 **`cards`** (PK `card_token`)
 
@@ -148,8 +158,8 @@ Observations recorded but not failures: `bronze_auth_duplicates_absorbed`, `late
 | `card_token` | STRING | PK, network token (never a PAN) |
 | `bin6` | STRING | issuer BIN |
 | `last4` | STRING | last 4 digits |
-| `network` | STRING | visa/mastercard/discover |
-| `card_type` | STRING | debit/prepaid/credit |
+| `network` | STRING | visa/mastercard/amex/discover |
+| `card_type` | STRING | card category: debit/credit/prepaid/commercial |
 | `issuer_id` | STRING | issuer key |
 | `issuer_name` | STRING | issuer display name |
 | `fast_funds` | BOOLEAN | real-time push eligible |
@@ -178,6 +188,7 @@ Observations recorded but not failures: `bronze_auth_duplicates_absorbed`, `late
 | `network_fee_minor` | BIGINT | network fee (cents) |
 | `processor_fee_minor` | BIGINT | processor fee (cents) |
 | `currency` | STRING | ISO 4217 |
+| `merchant_fee_minor` | BIGINT | price charged to the merchant client (revenue, cents) |
 
 ### Risk
 

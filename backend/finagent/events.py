@@ -17,6 +17,9 @@ class Emitter:
     log: list[dict] = field(default_factory=list)
 
     async def emit(self, kind: str, **data: Any) -> None:
+        if kind == "final" and data.get("answer") and "summary" not in data:
+            from finagent.summary import structure
+            data["summary"] = structure(str(data["answer"]))
         ev = {"run_id": self.run_id, "t": round(time.time(), 3), "kind": kind, **data}
         self.log.append(ev)
         await self.queue.put(ev)

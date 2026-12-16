@@ -99,7 +99,7 @@ def test_investigator_records_findings_in_episodic_memory():
 
 def test_investigator_is_least_privilege():
     assert set(AGENT_POLICY["investigator"]["tools"]) == {"metric_daily", "segment_breakdown", "incident_log"}
-    assert AGENT_POLICY["monitor"]["tools"] == ["window_kpis"]
+    assert AGENT_POLICY["monitor"]["tools"] == ["window_kpis", "business_signals"]
 
 
 # ------------------------------------------------------------------------------------------------ memory

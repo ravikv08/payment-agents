@@ -57,10 +57,68 @@ RULES: list[Rule] = [
          description="Decline 91 (issuer unavailable) >= 10% and >= 5x baseline at one issuer"),
     Rule("wallet_decline_91_spike", "by_wallet", "decline_91_rate", "spike", 15, 0.10, 5.0, severity="medium",
          description="Decline 91 >= 10% and >= 5x baseline on one wallet"),
-    Rule("flagged_rate_spike", "all", "flagged_rate", "spike", 30, 0.03, 3.0, severity="medium",
-         description="Fraud-model flagged rate >= 3% and >= 3x baseline"),
+    Rule("flagged_rate_spike", "all", "flagged_rate", "spike", 30, 0.10, 3.0, severity="medium",
+         description="Fraud-model flagged rate >= 10% and >= 3x baseline"),
+    Rule("network_decline_91_spike", "by_network", "decline_91_rate", "spike", 20, 0.30, 5.0,
+         description="Decline 91 (issuer or switch inoperative) >= 30% and >= 5x baseline across a card network"),
+    Rule("merchant_decline_14_spike", "by_merchant", "decline_14_rate", "spike", 15, 0.15, 5.0,
+         description="Decline 14 (invalid card) >= 15% and >= 5x baseline at one merchant: integration fault signature"),
+    Rule("merchant_flagged_spike", "by_merchant", "flagged_rate", "spike", 15, 0.20, 5.0,
+         description="Fraud-model flagged rate >= 20% and >= 5x baseline at one merchant: attack signature"),
 ]
+DAILY_RULES = {  # evaluated once per completed day from business_signals
+    "settlement_break": "Settlement funded differs from the ledger (reconciliation break) for a merchant",
+    "late_settlement": "Half or more of a rail's settlement batches funded more than 24h late",
+    "chargeback_spike": "Merchant disputes in the last 7 days >= 3x its prior weekly average (and >= 8)",
+    "network_latency_spike": "A network's hourly p95 auth latency >= 3x its 7-day median (and >= 1.5 s)",
+    "merchant_fraud_loss_spike": "Merchant fraud loss on the day >= 5x its 7-day average (and >= $1,000)",
+}
 RULE_INDEX = {r.id: r for r in RULES}
+DESCRIPTIONS = {**{r.id: r.description for r in RULES}, **DAILY_RULES}
+
+
+def evaluate_daily(sig: dict) -> list[dict]:
+    """Pure function: one day's business signals -> breaches."""
+    out = []
+    for b in sig["settlement_breaks"]:
+        out.append({"rule": "settlement_break", "entity": b["entity"], "current": b["break_minor"], "baseline": 0,
+                    "n": b["break_batches"], "severity": "high"})
+    for r in sig["late_settlement"]:
+        if r["batches"] >= 3 and r["late_batches"] / r["batches"] >= 0.5:
+            out.append({"rule": "late_settlement", "entity": r["entity"], "current": round(r["late_batches"] / r["batches"], 3),
+                        "baseline": 0.0, "n": r["batches"], "severity": "medium"})
+    for r in sig["disputes"]:
+        if r["disputes_7d"] >= 8 and r["disputes_7d"] >= 3 * max(r["weekly_baseline"], 1.0):
+            out.append({"rule": "chargeback_spike", "entity": r["entity"], "current": r["disputes_7d"],
+                        "baseline": round(r["weekly_baseline"], 1), "n": r["disputes_7d"], "severity": "medium"})
+    for net, r in sig["latency"].items():
+        if r["p95"] >= 1500 and r["p95"] >= 3 * r["baseline_p95"]:
+            out.append({"rule": "network_latency_spike", "entity": net, "current": r["p95"], "baseline": r["baseline_p95"],
+                        "n": r["responses"], "severity": "medium", "hour": r["worst_hour"]})
+    for r in sig["fraud_loss"]:
+        if r["loss_day"] >= 100_000 and r["loss_day"] >= 5 * max(r["loss_baseline"], 1):
+            out.append({"rule": "merchant_fraud_loss_spike", "entity": r["entity"], "current": r["loss_day"],
+                        "baseline": round(r["loss_baseline"]), "n": r["fraud_txns_day"], "severity": "high"})
+    return out
+
+
+def suppress_related(breaches: list[dict]) -> list[dict]:
+    """Keep the most specific explanation: overall approval drop is folded into any specific breach in the same window;
+    issuer / wallet 91 spikes are folded into a network-wide 91 outage."""
+    issuers_91 = sum(1 for b in breaches if b["rule"] == "issuer_decline_91_spike")
+    if issuers_91 < 3:  # a network-wide 91 outage shows up across many issuers; one or two issuers explain it instead
+        breaches = [b for b in breaches if b["rule"] != "network_decline_91_spike"]
+    rules = {b["rule"] for b in breaches}
+    drop = set()
+    if rules - {"approval_drop"}:
+        drop.add("approval_drop")
+    if "network_decline_91_spike" in rules:
+        drop |= {"issuer_decline_91_spike", "wallet_decline_91_spike"}
+    kept = [b for b in breaches if b["rule"] not in drop]
+    folded = [f"{b['rule']}|{b['entity']}" for b in breaches if b["rule"] in drop]
+    if kept and folded:
+        kept[0]["related"] = folded
+    return kept
 
 
 def evaluate(rule: Rule, k: dict) -> list[dict]:
@@ -143,10 +201,17 @@ class Monitor:
         token = issue_token("monitor", run_id, AGENT_POLICY["monitor"]["tools"]).raw
         k = await self.gw.invoke(token, "window_kpis", {"start": s.isoformat(sep=" "), "end": e.isoformat(sep=" ")},
                                  RunScope(run_id, self.user, {}, anchor))
-        breaches = [b for r in RULES for b in evaluate(r, k)]
+        breaches = suppress_related([b for r in RULES for b in evaluate(r, k)])
+        qids = k["_evidence"]["query_ids"]
+        if e.hour == 0:  # a day just completed: daily business rules
+            sig = await self.gw.invoke(issue_token("monitor", run_id + "-d", AGENT_POLICY["monitor"]["tools"]).raw,
+                                       "business_signals", {"day": f"{s:%Y-%m-%d}"}, RunScope(run_id + "-d", self.user, {}, anchor))
+            for b in evaluate_daily(sig):
+                b["query_ids"] = sig["_evidence"]["query_ids"]
+                breaches.append(b)
         new = []
         for b in breaches:
-            created = self._upsert(b, s, e, k["_evidence"]["query_ids"])
+            created = self._upsert(b, s, e, b.pop("query_ids", qids))
             if created:
                 new.append(b)
                 if escalate and b["severity"] == "high":
@@ -163,11 +228,18 @@ class Monitor:
                 "cursor": st["cursor"]}
 
     def _upsert(self, b: dict, s: datetime, e: datetime, qids: list[str]) -> bool:
+        """One alert per episode: a breach within the gap of the same rule+entity's last window extends that alert."""
         key = f"{self.id}:{b['rule']}|{b['entity']}|{s:%Y-%m-%d}"
         q = self.cp._q
+        gap = timedelta(hours=26) if b["rule"] in DAILY_RULES else timedelta(hours=2)
+        prev = self.cp._exec(q("SELECT dedup_key, last_window FROM monitor_alerts WHERE monitor_id = ? AND rule = ? AND entity = ? "
+                               "ORDER BY last_window DESC LIMIT 1"), (self.id, b["rule"], b["entity"]), True)
+        if prev and datetime.fromisoformat(prev[0][1]) >= s - gap:
+            key = prev[0][0]
         rows = self.cp._exec(q("SELECT last_window, occurrences, details_json FROM monitor_alerts WHERE dedup_key = ?"), (key,), True)
         w = s.isoformat()
-        detail = {"current": b["current"], "baseline": b["baseline"], "n": b["n"], "query_ids": qids}
+        detail = {"current": b["current"], "baseline": b["baseline"], "n": b["n"], "query_ids": qids,
+                  **({"related": b["related"]} if b.get("related") else {}), **({"hour": b["hour"]} if b.get("hour") else {})}
         if not rows:
             self.cp._exec(q("INSERT INTO monitor_alerts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
                           (key, self.id, b["rule"], b["entity"], f"{s:%Y-%m-%d}", b["severity"], w, w, 1,
@@ -233,13 +305,40 @@ class Monitor:
         rows = self.cp._exec(self.cp._q(sql + " ORDER BY first_window"), args, True)
         return [{"dedup_key": r[0], "rule": r[1], "entity": r[2], "day": r[3], "severity": r[4], "first_window": r[5],
                  "last_window": r[6], "occurrences": r[7], "details": json.loads(r[8]), "investigation_run_id": r[9],
-                 "status": r[10], "description": RULE_INDEX[r[1]].description} for r in rows]
+                 "status": r[10], "description": DESCRIPTIONS.get(r[1], r[1])} for r in rows]
 
     def acknowledge(self, dedup_key: str, user: str) -> None:
         """Human action: mark an alert acknowledged. Recorded in the audit log; no downstream side effects."""
         self.cp._exec(self.cp._q("UPDATE monitor_alerts SET status = 'acknowledged', updated_at = ? WHERE dedup_key = ?"),
                       (time.time(), dedup_key))
         self.audit.write("monitor_alert_ack", monitor_id=self.id, dedup_key=dedup_key, user=user)
+
+    STATUS_FLOW = {"open": {"acknowledged", "investigating", "mitigated", "resolved"},
+                   "acknowledged": {"investigating", "mitigated", "resolved"},
+                   "investigating": {"mitigated", "resolved"}, "mitigated": {"resolved", "investigating"},
+                   "resolved": {"investigating"}}
+
+    def set_status(self, dedup_key: str, status: str, user: str, note: str = "") -> dict:
+        """Human workflow: new -> investigating -> mitigated -> resolved (reopen allowed). Audited; no side effects."""
+        status = {"new": "open"}.get(status, status)
+        rows = self.cp._exec(self.cp._q("SELECT status FROM monitor_alerts WHERE dedup_key = ? AND monitor_id = ?"),
+                             (dedup_key, self.id), True)
+        if not rows:
+            raise KeyError(dedup_key)
+        cur = rows[0][0]
+        if status not in self.STATUS_FLOW.get(cur, set()):
+            raise ValueError(f"cannot move alert from {cur} to {status}")
+        self.cp._exec(self.cp._q("UPDATE monitor_alerts SET status = ?, updated_at = ? WHERE dedup_key = ?"),
+                      (status, time.time(), dedup_key))
+        self.audit.write("monitor_alert_status", monitor_id=self.id, dedup_key=dedup_key, user=user,
+                         from_status=cur, to_status=status, note=note[:500])
+        return {"dedup_key": dedup_key, "from": cur, "to": status}
+
+    def link_run(self, dedup_key: str, run_id: str, user: str) -> None:
+        """Attach an investigation launched from the UI so its findings become the alert's root-cause evidence."""
+        self.cp._exec(self.cp._q("UPDATE monitor_alerts SET investigation_run_id = ?, updated_at = ? "
+                                 "WHERE dedup_key = ? AND monitor_id = ?"), (run_id, time.time(), dedup_key, self.id))
+        self.audit.write("monitor_alert_linked", monitor_id=self.id, dedup_key=dedup_key, run_id=run_id, user=user)
 
     def reset(self) -> None:
         self.cp._exec(self.cp._q("DELETE FROM monitor_alerts WHERE monitor_id = ?"), (self.id,))
