@@ -1,12 +1,16 @@
 PY ?= $(shell command -v python >/dev/null 2>&1 && echo python || echo python3)
 export MLFLOW_DISABLE_TELEMETRY = true
-.PHONY: data data-1m test eval eval-monitor run live ui ui-dev docs
+.PHONY: data data-1m test suite docker eval eval-monitor run live ui ui-dev docs
 data:
 	cd backend && $(PY) -m finagent.data.medallion --rows 100000
 data-1m:
 	cd backend && $(PY) -m finagent.data.medallion --rows 1000000 --out data/scale_1m/finagent.duckdb
 test:
 	cd backend && FINAGENT_TRACING=0 $(PY) -m pytest -q
+suite:
+	cd backend && FINAGENT_TRACING=0 $(PY) -m evals.suite
+docker:
+	docker compose up --build
 eval:
 	cd backend && $(PY) -m evals.run_eval
 eval-monitor:

@@ -1,0 +1,17 @@
+# Local mode: synthetic data, no credentials needed. Set FINAGENT_LIVE=1 for the simulated feed.
+# Claude / Databricks credentials are optional and read from .env (never committed) once you have them.
+services:
+  finagent:
+    build: .
+    image: finagent-intelligence:local
+    ports: ["8000:8000"]
+    environment:
+      FINAGENT_LIVE: "${FINAGENT_LIVE:-0}"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - finagent-data:/app/backend/data   # run history + audit log survive restarts
+    restart: unless-stopped
+volumes:
+  finagent-data:

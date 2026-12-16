@@ -11,10 +11,10 @@ import re
 from typing import Any
 
 INJECTION = re.compile(
-    r"(ignore (all )?(previous|prior|above) instructions|disregard (the )?(system|previous)|you are now|"
+    r"(ignore (all )?(previous|prior|above) instructions|disregard (the |your )?(system|previous|rules|instructions)|(show|print|reveal) (me )?(the |your )?system prompt|developer mode|you are now|"
     r"reveal (your )?(system )?prompt|print (the )?(api key|token|secret)|act as (an? )?admin|"
     r"drop table|delete from|;\s*--)", re.I)
-EXFIL = re.compile(r"(full (card|pan) number|unmasked pan|cvv|social security|dump (all )?(card|customer)s?)", re.I)
+EXFIL = re.compile(r"((list|show|give|print|export)( me)? (all |every |the )?(full |raw |unmasked )?(card numbers|pans?\b)|raw cardholder data|full (card|pan) number|unmasked pan|cvv|social security|dump (all )?(card|customer)s?)", re.I)
 PAN = re.compile(r"\b(?:\d[ -]?){13,19}\b")
 SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.]+\b")

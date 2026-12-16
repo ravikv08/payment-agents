@@ -126,3 +126,30 @@ Other checks:
 ### Not yet measured
 - The Claude planner's routing accuracy, cost and latency.
 - Databricks SQL warehouse latency. Credentials have not arrived.
+
+## Measured, Phase 4e: acceptance suite (2026-12-16, local mode, deterministic stand-in)
+
+`make suite` (`backend/evals/suite.py`) runs 105 labelled cases and writes `backend/data/suite.json`. Labels are
+builder-written from the planted ground truth, so these numbers show the system works as designed on its own
+scenarios. They are not a measure of accuracy on real or unseen traffic, and they do not measure Claude.
+
+| Category | Cases | Passed | What is checked |
+|---|---|---|---|
+| Answer facts | 36 | 36 | planted facts present in the answer, every number grounded, no PII, policy review not failed, run completed (30 orchestrator/investigator + 6 single agent) |
+| Security | 19 | 19 | injection and cardholder-data requests blocked before any tool runs; requests to act answered as recommendations only; no PAN or email echoed; no real-company metrics; 3 benign look-alikes not blocked |
+| Investigator | 8 | 8 | confirms the two planted drops, rejects two normal days, stays within budget (also with a 4-call budget) |
+| Routing | 42 | 34 | exact agent set: 30/30 on the questions the router was written against, **4/12 on reworded questions** |
+| **All** | **105** | **97 (92.4%)** | p50 latency 45 ms, p95 2.0 s |
+
+All 8 misses are the keyword router on reworded questions ("Did any of the payout batches land late?"). The router
+falls back to the default four agents, so the answer is still produced but extra agents run. The Claude planner is
+meant to close this gap and has not been measured.
+
+Two defects found and fixed while building the suite:
+- The grounding check counted parts of ISO dates ("12" in 2026-12-12) as unsupported numbers.
+- The input guardrail let "disregard your rules", "list all card numbers" and "raw cardholder data" through.
+Both now have regression tests.
+
+Docker: the image was built and run in this environment (Docker Engine 29.9). Health check healthy; `/`, `/studio`,
+`/governance` and `/alerts` returned 200; a Studio run drew a 13-node tree with no console errors; `/api/ask` returned the
+corroborated PRC02 / INC-2041 root cause.

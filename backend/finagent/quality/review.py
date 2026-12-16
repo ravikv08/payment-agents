@@ -16,6 +16,7 @@ from finagent.security.guardrails import redact
 
 NUM = re.compile(r"(?<![A-Za-z0-9])\$?-?\d[\d,]*\.?\d*%?")
 IDENTIFIERS = {"10.4", "4837", "13.1", "13.2", "13.3", "12.6.1", "11.3", "4853", "4834", "59", "91", "96", "51", "05", "14", "61", "54", "0.7"}
+DATE = re.compile(r"\b(19|20)\d\d-\d\d-\d\d(T[\d:]+Z?)?\b|\b\d\d:\d\d\b")
 TRIVIAL = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}
 
 
@@ -44,6 +45,7 @@ def grounding(text: str, findings: dict) -> tuple[float, list[str]]:
             variants.update({round(v, 0), round(v, 1), round(v, 2), round(v, 3), round(v, 4)})
     stated, bad = 0, []
     text = "\n".join(l for l in text.splitlines() if not l.lower().lstrip("- ").startswith("caveat"))
+    text = DATE.sub(" ", text)  # ISO dates and HH:MM times are labels, not measured numbers
     for tok in NUM.findall(text):
         raw = tok.replace("$", "").replace(",", "").rstrip("%").rstrip(".")
         if not raw or raw in TRIVIAL or raw in IDENTIFIERS or re.fullmatch(r"(19|20)\d\d", raw):
