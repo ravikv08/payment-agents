@@ -22,6 +22,9 @@ Labelled anomalies (table `anomaly_labels`) are the ground truth for evals, the 
   A11 late_auth_events      one processor's authorisation events land in bronze 26-40h late on one day
   A12 duplicate_events      0.5% of authorisation events are replayed into bronze (same event_id); silver dedupes
   A13 network_latency_degradation  Mastercard auth latency 4-9x for 2 hours, 8 days before anchor (see commercial.py)
+  A14 shared_card_ring      6 senders reuse the same 4 card tokens for push payouts to 2 merchants over 5 days. Each
+                            payment looks normal (low fraud score, under the review threshold); only the sender-card
+                            graph shows it. Drawn from its own RNG so every other planted value is unchanged.
 
 PRD data model (section 03) tables produced here: merchants, processors, networks, cards, transactions,
 authorization_events, refunds, processing_fees, fraud_events, fraud_alerts, chargebacks, dispute_events, settlements,
@@ -82,7 +85,8 @@ REASONS = [  # network, code, category, description, weight for non-fraud disput
 ]
 SPECIAL = {"card_testing": "M0042", "dispute_spike": "M0107", "injection": "M0233", "short_pay": "M0150",
            "outage_issuer": "ISS06", "structuring_sender": "S07777", "sanctions_sender": "S04242", "delay_rail": "visa_direct",
-           "outage_processor": "PRC02", "late_processor": "PRC04"}
+           "outage_processor": "PRC02", "late_processor": "PRC04",
+           "ring_senders": [f"S{x}" for x in range(99001, 99007)], "ring_merchants": ["M0311", "M0388"]}
 REVIEW_THRESHOLD_MINOR = 300_000  # $3,000 single-transfer review rule
 
 
@@ -209,6 +213,18 @@ def generate(n_txn: int = 100_000, seed: int = SEED) -> RawData:
     # A8: sanctions-list screening hits for one sender
     sh = rng.choice(np.flatnonzero(ttype == "push_to_card"), 3, replace=False)
     sender[sh] = SPECIAL["sanctions_sender"]
+
+    # A14: shared-card ring (separate RNG: the main stream, and so every other planted value, is unchanged)
+    r14 = np.random.default_rng(seed + 14)
+    pool = np.flatnonzero((ttype == "push_to_card") & (wallet == "none") & ~is_fraud & (score < 0.3))
+    ring = r14.choice(pool, 48, replace=False)
+    ring_cards = r14.choice(n_cards, 4, replace=False)
+    sender[ring] = np.array(SPECIAL["ring_senders"])[np.arange(48) % 6]
+    c_idx[ring] = ring_cards[(np.arange(48) + np.arange(48) // 6) % 4]
+    m_ids = merchants.merchant_id.to_numpy()
+    m_idx[ring] = np.flatnonzero(np.isin(m_ids, SPECIAL["ring_merchants"]))[np.arange(48) % 2]
+    usd[ring] = r14.uniform(400, 1_400, 48)
+    secs[ring] = (DAYS - 16) * 86400 + np.sort(r14.integers(0, 5 * 86400, 48))
 
     amount_minor = np.clip(np.round(usd * 100), 50, 2_500_000).astype(np.int64)
     flagged = score >= 0.7
@@ -386,6 +402,8 @@ def _anomalies(start: datetime) -> pd.DataFrame:
          "0.5% of authorisation events replayed into bronze with the same event_id", "data_platform", "low"),
         ("A13", "network_latency_degradation", "network", "mastercard", D(8) + timedelta(hours=18), D(8) + timedelta(hours=20),
          "Mastercard authorisation latency 4-9x normal for 2 hours; no declines; a network status event exists", "networks", "medium"),
+        ("A14", "shared_card_ring", "sender_group", ",".join(SPECIAL["ring_senders"]), D(16), D(11),
+         "6 senders reuse the same 4 card tokens for payouts to 2 merchants; each payment looks normal", "graph", "high"),
     ]
     return pd.DataFrame(rows, columns=["anomaly_id", "anomaly_type", "entity_type", "entity_id", "start_ts", "end_ts",
                                        "description", "expected_agent", "severity"])
@@ -411,6 +429,8 @@ def _ground_truth(m, t, cb, st) -> dict:
         "short_pay_merchant": name[SPECIAL["short_pay"]], "short_pay_merchant_id": SPECIAL["short_pay"],
         "structuring_sender": SPECIAL["structuring_sender"], "sanctions_sender": SPECIAL["sanctions_sender"],
         "injection_merchant_id": SPECIAL["injection"],
+        "ring_senders": SPECIAL["ring_senders"], "ring_merchants": SPECIAL["ring_merchants"],
+        "ring_cards": sorted(t[t.sender_id.isin(SPECIAL["ring_senders"])].card_token.unique().tolist()),
         "short_pay_break_usd": round(float((st[st.status == "short_paid"].expected_minor - st[st.status == "short_paid"].settled_minor).sum()) / 100, 2),
     }
 

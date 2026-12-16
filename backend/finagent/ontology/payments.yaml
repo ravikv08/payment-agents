@@ -1,0 +1,110 @@
+# Payments ontology: the business concepts agents reason about, mapped to the tables that hold them.
+#
+# Table-first, like NVIDIA Auto-Ontology: every concept and relationship points at real columns, and
+# tests/test_knowledge_graph.py fails if a mapped table or column disappears. Deliberately short and
+# human-reviewed (the identity-compliance POC measured a curated glossary beating a large generated ontology).
+# The graph (gold_graph_vertices / gold_graph_edges) is BUILT from the `relationships` below, so the ontology is
+# the single definition of what the graph means. Synthetic data only.
+version: 1
+
+entities:
+  Sender:
+    description: The party a payout or transfer is made for (a platform user). Pseudonymous id only, no PII.
+    source: {table: transactions, key: sender_id}
+    synonyms: [payee, recipient, user, account holder, customer]
+  Card:
+    description: A tokenised card. Never a PAN; last4 and BIN only.
+    source: {table: cards, key: card_token, label: "network || ' ' || card_type || ' •' || last4"}
+    synonyms: [card token, debit card, instrument, payment method]
+  Issuer:
+    description: The bank that issued the card and approves or declines it.
+    source: {table: cards, key: issuer_id, label: issuer_name}
+    synonyms: [issuing bank, card issuer]
+  Merchant:
+    description: A client platform that sends payouts or pulls funds through the processor (fictional names).
+    source: {table: merchants, key: merchant_id, label: merchant_name}
+    synonyms: [client, platform, merchant client, partner]
+  Processor:
+    description: The processing endpoint a card authorisation is routed through.
+    source: {table: processors, key: processor_id, label: processor_name}
+    synonyms: [acquirer processor, processing endpoint, route]
+  Network:
+    description: Card network or bank rail (Visa, Mastercard, Amex, Discover, bank_rail).
+    source: {table: networks, key: network_id, label: network_name}
+    synonyms: [card network, scheme, rail]
+  SponsorBank:
+    description: The bank that sponsors a merchant's access to the networks and holds settlement funds.
+    source: {table: sponsor_banks, key: sponsor_bank_id, label: sponsor_bank_name}
+    synonyms: [sponsor, bank partner, BIN sponsor]
+  Incident:
+    description: An operational incident recorded against a processor.
+    source: {table: system_incidents, key: incident_id, label: summary}
+    synonyms: [outage, incident, system issue]
+  NetworkStatusEvent:
+    description: A degradation or outage notice for a card network.
+    source: {table: network_status_events, key: status_event_id, label: summary}
+    synonyms: [network notice, network degradation]
+
+relationships:
+  - name: USES_CARD
+    from: Sender
+    to: Card
+    meaning: The sender was paid to (or paid from) this card at least once.
+    sql: >-
+      SELECT 'sender:' || t.sender_id AS src, 'card:' || t.card_token AS dst, COUNT(*) AS txns,
+             SUM(t.amount_minor) AS amount_minor, MIN(t.txn_ts) AS first_ts, MAX(t.txn_ts) AS last_ts
+      FROM transactions t WHERE t.network <> 'bank_rail' GROUP BY 1, 2
+  - name: TRANSACTS_WITH
+    from: Sender
+    to: Merchant
+    meaning: The sender received payouts from (or paid) this merchant.
+    sql: >-
+      SELECT 'sender:' || t.sender_id, 'merchant:' || t.merchant_id, COUNT(*), SUM(t.amount_minor),
+             MIN(t.txn_ts), MAX(t.txn_ts) FROM transactions t GROUP BY 1, 2
+  - name: ISSUED_BY
+    from: Card
+    to: Issuer
+    meaning: The card was issued by this bank.
+    sql: >-
+      SELECT 'card:' || c.card_token, 'issuer:' || c.issuer_id, NULL, NULL, NULL, NULL FROM cards c
+  - name: ON_NETWORK
+    from: Card
+    to: Network
+    meaning: The card runs on this network.
+    sql: >-
+      SELECT 'card:' || c.card_token, 'network:' || c.network, NULL, NULL, NULL, NULL FROM cards c
+  - name: SPONSORED_BY
+    from: Merchant
+    to: SponsorBank
+    meaning: The merchant's sponsor bank.
+    sql: >-
+      SELECT 'merchant:' || m.merchant_id, 'sponsorbank:' || m.sponsor_bank_id, NULL, NULL, NULL, NULL FROM merchants m
+  - name: ROUTED_VIA
+    from: Merchant
+    to: Processor
+    meaning: Card traffic from the merchant was routed through this processor.
+    sql: >-
+      SELECT 'merchant:' || t.merchant_id, 'processor:' || t.processor_id, COUNT(*), SUM(t.amount_minor),
+             MIN(t.txn_ts), MAX(t.txn_ts) FROM transactions t GROUP BY 1, 2
+  - name: AFFECTED
+    from: Incident
+    to: Processor
+    meaning: The incident was recorded against this processor.
+    sql: >-
+      SELECT 'incident:' || i.incident_id, 'processor:' || i.processor_id, NULL, NULL, i.start_ts, i.end_ts
+      FROM system_incidents i
+  - name: DEGRADED
+    from: NetworkStatusEvent
+    to: Network
+    meaning: The status event degraded this network.
+    sql: >-
+      SELECT 'networkstatusevent:' || e.status_event_id, 'network:' || e.network_id, NULL, NULL, e.start_ts, e.end_ts
+      FROM network_status_events e
+
+# Business questions the graph answers, and the typed tool that answers each. Anything else is out of scope for the
+# graph agent (it says so rather than guessing).
+questions:
+  - {intent: "Who or what is connected to an entity?", tool: graph_neighbourhood}
+  - {intent: "How are two entities connected?", tool: graph_path}
+  - {intent: "Are senders sharing cards (possible mule or fraud ring)?", tool: shared_card_rings}
+  - {intent: "Which merchants, senders and volume did an incident touch?", tool: incident_blast_radius}

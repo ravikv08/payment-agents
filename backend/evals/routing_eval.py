@@ -20,9 +20,9 @@ from finagent.agents.orchestrator import ALL_AGENTS, WORKERS, finalize_plan, run
 from finagent.config import SETTINGS
 from finagent.events import Emitter
 
-T, F, C, S, CO, N, R, DA, I = ("transactions", "fraud", "chargeback", "settlement", "compliance", "network", "revenue",
-                               "data_analysis", "investigator")
-FULL_ANY = {T, F, C, S, CO, N, R, DA}
+T, F, C, S, CO, N, R, DA, I, G = ("transactions", "fraud", "chargeback", "settlement", "compliance", "network", "revenue",
+                                  "data_analysis", "investigator", "graph")
+FULL_ANY = {T, F, C, S, CO, N, R, G, DA}  # Phase 5: a full report includes the shared-card ring check
 FULL_WALLET = {T, F, C, DA}
 
 CASES: list[tuple[str, str, set[str]]] = [
@@ -54,6 +54,10 @@ CASES: list[tuple[str, str, set[str]]] = [
     ("dev", "Why did approvals drop on Visa?", {N, I}),
     ("dev", "Give me a full end-to-end Apple Wallet health report for the last 7 days", FULL_WALLET),
     ("dev", "Full business health report for the last 30 days", FULL_ANY),
+    ("dev", "Are any senders sharing the same cards?", {G}),
+    ("dev", "How is S99001 connected to S99004?", {G}),
+    ("dev", "What did incident INC-2041 affect?", {G}),
+    ("dev", "Show the neighbourhood of merchant M0042", {G}),
     ("dev", "Executive summary of everything this week", FULL_ANY),
     ("dev", "Google Pay health check", FULL_WALLET),
     ("dev", "Revenue and settlement status for the last 14 days", {R, S}),

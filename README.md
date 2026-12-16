@@ -14,7 +14,7 @@ for a **hypothetical** push-to-card / account-to-account / card-issuing processo
 | Bronze → silver → gold, DQ, idempotency | Done, local (DuckDB) | 14/14 DQ checks pass; 929 replayed events absorbed; 273 late events visible |
 | Governed metric catalog | Done | `backend/finagent/data/metrics.py`, rendered into `docs/DATA_MODEL.md` |
 | Single Transaction Intelligence agent + API | Done, **local stand-in mode** | finds the planted processor outage and cites incident INC-2041 |
-| Verified calculations, authorization, idempotency tests | Done | part of 130 passing tests (`make test`) |
+| Verified calculations, authorization, idempotency tests | Done | part of 155 passing tests (`make test`) |
 | Databricks foundation job + bundle + UC grants | Written, **not yet run** on a workspace | `databricks.yml`, `databricks/jobs/` |
 | Claude mode | Implemented, **not yet run** with a key | `backend/finagent/llm.py` |
 | Multi-agent orchestrator (Phase 2) | Done, local | 6 specialists + report on a checkpointed dependency graph; durable tasks with idempotency, timeout, retry, cancellation, restart recovery |
@@ -27,8 +27,9 @@ for a **hypothetical** push-to-card / account-to-account / card-issuing processo
 | Command Center API `/api/v1` (Phase 4) | Done, local | overview, trends, networks, merchants, fraud, settlement, impact-ranked alerts with workflow, briefing, governance, live simulator control + SSE |
 | Command Center UI (Phase 4) | Done, local | Next.js static export served by FastAPI at `/`; 10 pages + Market context; light/dark; old visualiser at `/classic` |
 | Agent review + Agent Studio tree (Phase 4e) | Done, local | +Network & Processor and Revenue agents, data-quality gate and policy review (code), code-enforced routing with skip reasons, interactive execution tree with replay; see docs/AGENT_ARCHITECTURE.md |
-| Acceptance suite (Phase 4e) | Done, local | 105 labelled cases (`make suite`): facts 36/36, security 19/19, investigator 8/8, routing 34/42; see docs/EVALUATION.md |
+| Acceptance suite (Phase 4e) | Done, local | 136 labelled cases (`make suite`): facts 41/41, security 19/19, investigator 8/8, abstention 20/22, routing 38/46; see docs/EVALUATION.md |
 | Docker image (Phase 4e) | Done, built and run | `docker compose up --build`; multi-stage (Next.js build → Python); health check, non-root user |
+| Payments ontology + knowledge graph (Phase 5) | Done, local | ontology mapped to tables, graph built from it, 4 typed graph tools + Knowledge Graph agent, abstention, Neo4j export parity-checked; see docs/KNOWLEDGE_GRAPH.md |
 | Live ingestion simulator (Phase 4) | Done, local, **simulated** | `make live`; 5 incident scenarios; batches land in bronze → silver → gold on a private DB copy and trigger the monitor |
 
 **Local mode is clearly labelled.** Without Databricks or Claude credentials the app runs on DuckDB with a
@@ -50,7 +51,7 @@ make -C .. test
 make -C .. ui
 make -C .. run
 ```
-Then open http://localhost:8000. `make data` builds 100k synthetic transactions (~8 s); `make test` runs 130 tests;
+Then open http://localhost:8000. `make data` builds 100k synthetic transactions (~8 s); `make test` runs 155 tests;
 `make ui` builds the Command Center (needs Node 20+; `brew install node`). Use `make live` instead of `make run`
 to start the simulated live feed: batches land every 3 s and you can inject incidents from the Live Payment Health page.
 For UI development run `make run` and `make ui-dev` side by side and open http://localhost:3000.

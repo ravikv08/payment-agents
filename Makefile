@@ -1,6 +1,6 @@
 PY ?= $(shell command -v python >/dev/null 2>&1 && echo python || echo python3)
 export MLFLOW_DISABLE_TELEMETRY = true
-.PHONY: data data-1m test suite docker eval eval-monitor run live ui ui-dev docs
+.PHONY: data data-1m test suite docker graph-export neo4j-parity eval eval-monitor run live ui ui-dev docs
 data:
 	cd backend && $(PY) -m finagent.data.medallion --rows 100000
 data-1m:
@@ -9,6 +9,10 @@ test:
 	cd backend && FINAGENT_TRACING=0 $(PY) -m pytest -q
 suite:
 	cd backend && FINAGENT_TRACING=0 $(PY) -m evals.suite
+graph-export:
+	cd backend && $(PY) -m finagent.ontology.neo4j_export
+neo4j-parity:
+	cd backend && $(PY) scripts/neo4j_parity.py
 docker:
 	docker compose up --build
 eval:

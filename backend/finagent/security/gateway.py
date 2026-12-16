@@ -39,6 +39,8 @@ AGENT_POLICY: dict[str, dict[str, Any]] = {
     # Phase 4e agent review: two data domains no specialist covered (network/processor health, unit economics).
     "network": {"tools": ["network_performance", "processor_performance", "incident_log"], "blackboard": []},
     "revenue": {"tools": ["revenue_summary", "merchant_profitability"], "blackboard": []},
+    # Phase 5: knowledge-graph agent over gold_graph_* (built from the payments ontology) + typed graph tools.
+    "graph": {"tools": ["graph_neighbourhood", "graph_path", "shared_card_rings", "incident_blast_radius"], "blackboard": []},
     "data_analysis": {"tools": ["cross_signal_overlap", "loss_exposure"], "blackboard": ["fraud", "chargeback"]},
     "report": {"tools": [], "blackboard": []},
     "judge": {"tools": [], "blackboard": []},

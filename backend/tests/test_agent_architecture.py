@@ -153,7 +153,7 @@ def test_topology_edges_are_real_dependencies():
     p = finalize_plan(standin_plan("Full business health report for the last 30 days"))
     nodes = {n["id"]: n for n in topology(p)["nodes"]}
     assert nodes["data_analysis"]["deps"] == ["fraud", "chargeback"]
-    assert set(nodes["report"]["deps"]) == {"transactions", "settlement", "compliance", "network", "revenue", "data_analysis"}
+    assert set(nodes["report"]["deps"]) == {"transactions", "settlement", "compliance", "network", "revenue", "graph", "data_analysis"}
     assert nodes["judge"]["deps"] == ["report", "rubric"] and nodes["investigator"]["skipped"]
 
 

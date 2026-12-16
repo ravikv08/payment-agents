@@ -62,6 +62,15 @@ GRANT USE SCHEMA ON SCHEMA IDENTIFIER(:catalog || '.' || :schema) TO `finagent-r
 GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_txn_hourly') TO `finagent-revenue-sp`;
 GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.merchants') TO `finagent-revenue-sp`;
 
+-- graph: tools graph_neighbourhood, graph_path, shared_card_rings, incident_blast_radius
+GRANT USE CATALOG ON CATALOG IDENTIFIER(:catalog) TO `finagent-graph-sp`;
+GRANT USE SCHEMA ON SCHEMA IDENTIFIER(:catalog || '.' || :schema) TO `finagent-graph-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_graph_edges') TO `finagent-graph-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_graph_vertices') TO `finagent-graph-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.merchants') TO `finagent-graph-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.system_incidents') TO `finagent-graph-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.transactions') TO `finagent-graph-sp`;
+
 -- data_analysis: tools cross_signal_overlap, loss_exposure
 -- `finagent-data-analysis-sp`: NO table grants (works only on upstream findings or plans)
 

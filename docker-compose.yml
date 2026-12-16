@@ -13,5 +13,16 @@ services:
     volumes:
       - finagent-data:/app/backend/data   # run history + audit log survive restarts
     restart: unless-stopped
+  # Optional (Phase 5e): Neo4j Community for visual exploration of the knowledge graph. Not on the agent path.
+  #   NEO4J_PASSWORD=... docker compose --profile neo4j up -d neo4j   then see docs/KNOWLEDGE_GRAPH.md
+  neo4j:
+    image: neo4j:5-community
+    profiles: ["neo4j"]
+    container_name: finagent-neo4j
+    environment:
+      NEO4J_AUTH: "neo4j/${NEO4J_PASSWORD:-}"
+    ports: ["127.0.0.1:7474:7474", "127.0.0.1:7687:7687"]
+    volumes:
+      - ./backend/data/neo4j:/import:ro
 volumes:
   finagent-data:

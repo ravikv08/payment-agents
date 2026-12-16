@@ -153,3 +153,9 @@ Both now have regression tests.
 Docker: the image was built and run in this environment (Docker Engine 29.9). Health check healthy; `/`, `/studio`,
 `/governance` and `/alerts` returned 200; a Studio run drew a 13-node tree with no console errors; `/api/ask` returned the
 corroborated PRC02 / INC-2041 root cause.
+
+## Measured, Phase 5: knowledge graph and abstention (2026-12-16, local mode)
+See docs/KNOWLEDGE_GRAPH.md for the full table. `make suite` now has 136 cases: facts 41/41, security 19/19,
+investigator 8/8, abstention 20/22 (declined 10/12 off-topic, wrongly declined 0/10 vague in-scope), routing 38/46
+(34/34 builder questions, 4/12 reworded). Full reports now also run the Knowledge Graph agent (a deliberate change), and
+two reworded in-scope routing questions are wrongly declined by the keyword abstention rule.

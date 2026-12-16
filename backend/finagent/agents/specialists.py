@@ -1,6 +1,8 @@
 """The orchestrated specialists. Each = mission prompt (Claude mode) + deterministic plan/narrative (stand-in mode)."""
 from __future__ import annotations
 
+import re
+
 from finagent.agents.base import SpecialistAgent, Task, pct, usd
 
 WALLET_NAMES = {"apple_pay": "Apple Pay", "google_pay": "Google Pay", "samsung_pay": "Samsung Pay", "none": "non-wallet",
@@ -395,4 +397,97 @@ REVENUE = SpecialistAgent(
     "prior window, by product and by merchant, and which merchants are low or negative margin. Never recommend a price "
     "change as an action taken; it is a human decision.", _rv_plan, _rv_narrate)
 
-SPECIALISTS = {a.name: a for a in (TRANSACTIONS, FRAUD, CHARGEBACK, SETTLEMENT, COMPLIANCE, NETWORK, REVENUE, DATA_ANALYSIS)}
+# ----------------------------------------------------------------------------- Knowledge Graph (Phase 5)
+ENTITY_RX = [("incident", r"\bINC-\d{3,6}\b"), ("sender", r"\bS\d{5}\b"), ("merchant", r"\bM\d{4}\b"),
+             ("card", r"\btok_[0-9a-f]{16}\b"), ("processor", r"\bPRC\d{2}\b"), ("issuer", r"\bISS\d{2}\b"),
+             ("sponsorbank", r"\bSB\d{2}\b")]
+RING_RX = r"\bring\b|\brings\b|mule|collu|shar\w* (the same |a |any )?cards?|same cards?|linked senders"
+INCIDENT_RX = r"incident|outage|blast radius"
+
+
+def entities_in(text: str) -> list[tuple[str, str]]:
+    found = []
+    for typ, rx in ENTITY_RX:
+        found += [(m.start(), typ, m.group(0)) for m in re.finditer(rx, text, re.I)]
+    return [(typ, eid.upper() if typ != "card" else eid.lower()) for _, typ, eid in sorted(found)]
+
+
+def _gr_plan(t: Task):
+    q = t.question
+    ents = entities_in(q)
+    inc = [e for e in ents if e[0] == "incident"]
+    rest = [e for e in ents if e[0] != "incident"]
+    steps = []
+    if inc or (re.search(INCIDENT_RX, q, re.I) and not rest):
+        steps.append(("incident_blast_radius", {"incident_id": inc[0][1] if inc else "latest", "limit": 5}))
+    if len(rest) >= 2 or (inc and rest):
+        (a_t, a_i), (b_t, b_i) = (rest + inc)[:2]
+        steps.append(("graph_path", {"from_type": a_t, "from_id": a_i, "to_type": b_t, "to_id": b_i, "max_hops": 4}))
+    elif len(rest) == 1:
+        steps.append(("graph_neighbourhood", {"entity_type": rest[0][0], "entity_id": rest[0][1], "hops": 2, "limit": 5}))
+    if re.search(RING_RX, q, re.I) or not steps:
+        steps.append(("shared_card_rings", {"days": max(t.days, 30), "min_senders": 3, "min_shared_cards": 2}))
+    return steps
+
+
+def _gr_narrate(t: Task, f: dict) -> str:
+    lines = []
+    r = f.get("shared_card_rings")
+    if r:
+        if r.get("rings"):
+            for g in r["rings"][:3]:
+                mer = ", ".join(m["merchant_id"] for m in g["merchants"][:3])
+                lines.append(f"- Linked sender group: {g['sender_count']} senders ({', '.join(g['senders'][:6])}) share "
+                             f"{len(g['shared_cards'])} card tokens; {g['txns']:,} payments worth {usd(g['amount_usd'])} to {mer}. "
+                             f"The fraud model flagged {g['model_flagged_txns']} of them (average score {g['avg_fraud_score']:.2f}).")
+            lines.append(f"- {r['ring_count']} group(s) met the rule (at least {r['rule']['min_senders']} senders, each "
+                         f"linked by at least {r['rule']['min_shared_cards']} shared cards) in the last {r['window_days']} days.")
+        else:
+            lines.append(f"- No sender group shares cards above the rule in the last {r['window_days']} days.")
+    b = f.get("incident_blast_radius")
+    if b and b.get("found"):
+        i, d, p = b["incident"], b["during"], b["same_hours_day_before"]
+        lines.append(f"- Incident {i['incident_id']} on {i['processor_id']} ({i['severity']}): {d['txns']:,} payments from "
+                     f"{d['merchants']:,} merchants were routed there during the incident; {d['declines_96']:,} failed with "
+                     f"system error (96), worth {usd(d['declined_96_usd'])}, vs {p['declines_96']:,} in the same hours a day earlier.")
+        if b["most_affected_merchants"]:
+            m = b["most_affected_merchants"][0]
+            lines.append(f"- {b['top10_clients_with_96_declines']} top-10 clients had 96 declines; most affected merchant "
+                         f"{m['merchant_name']} ({m['merchant_id']}) with {m['declines_96']} failed payments.")
+    elif b:
+        lines.append(f"- Incident {b['incident_id']} is not in the incident log.")
+    pth = f.get("graph_path")
+    if pth:
+        if pth.get("found"):
+            hops = " -> ".join(f"{v['vertex_type']} {v['entity_id']}" for v in pth["path"])
+            rels = ", ".join(e["relationship"] for e in pth["edges"])
+            lines.append(f"- Connection ({pth['hops']} hops): {hops} via {rels}.")
+            if pth["hops"] == 2 and pth["path"][1]["vertex_type"] == "Card":
+                lines.append("- Both ends used the same card token: a direct shared-instrument link.")
+        else:
+            lines.append(f"- No connection found: {pth.get('reason')}.")
+    n = f.get("graph_neighbourhood")
+    if n:
+        if n.get("found"):
+            e = n["entity"]
+            parts = "; ".join(f"{r['neighbours']} {r['neighbour_type'].lower()}(s) via {r['relationship']}" for r in n["by_relationship"][:4])
+            lines.append(f"- {e['vertex_type']} {e['entity_id']} has {n['degree']} direct links: {parts}.")
+            linked = n.get("linked_same_type") or []
+            if linked:
+                lines.append(f"- {len(linked)} other {e['vertex_type'].lower()}(s) share at least 2 neighbours with it, most "
+                             f"strongly {linked[0]['vertex_id'].split(':', 1)[1]} ({linked[0]['shared_neighbours']} shared).")
+        else:
+            lines.append(f"- {n['entity']} is not in the knowledge graph.")
+    lines.append("Caveat: graph links show shared instruments and counterparties, not intent; a linked group is a pattern "
+                 "for human review, never an automatic block. The graph is rebuilt with each batch of data.")
+    return "\n".join(lines)
+
+
+GRAPH = SpecialistAgent(
+    "graph", "Knowledge Graph Agent",
+    "Mission: answer relationship questions over the payments knowledge graph built from the ontology: who or what is "
+    "connected to an entity, how two entities are connected, groups of senders sharing card tokens (possible rings), and "
+    "what an incident touched. Cite the path or group as evidence. A link is not proof of fraud; never recommend blocking.",
+    _gr_plan, _gr_narrate)
+
+SPECIALISTS = {a.name: a for a in (TRANSACTIONS, FRAUD, CHARGEBACK, SETTLEMENT, COMPLIANCE, NETWORK, REVENUE, GRAPH, DATA_ANALYSIS)}

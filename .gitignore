@@ -18,3 +18,5 @@ backend/data/live/
 backend/data/monitor_eval.json
 backend/data/routing_eval.json
 backend/data/suite.json
+backend/data/neo4j/
+backend/data/neo4j_parity.json

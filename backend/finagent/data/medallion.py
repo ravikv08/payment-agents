@@ -174,7 +174,10 @@ def build_local(raw, db_path: str | Path) -> dict:
         con.execute(silver_sql(name))
     for stmt in gold_sql():
         con.execute(stmt)
-    dq = []
+    from finagent.ontology import graph_sql, validate
+    for stmt in graph_sql():  # knowledge graph, generated from the payments ontology (Phase 5)
+        con.execute(stmt)
+    dq = [{"check": "ontology_matches_schema", "violations": len(validate(con)), "passed": not validate(con)}]
     for name, q in DQ_CHECKS:
         v = con.execute(q.format(ns="")).fetchall()[0][0]
         dq.append({"check": name, "violations": int(v), "passed": int(v) == 0})

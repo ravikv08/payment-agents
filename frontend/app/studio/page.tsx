@@ -9,7 +9,7 @@ type P = "single" | "orchestrator" | "investigator" | "monitor";
 const PATTERNS = [["orchestrator", "Multi-agent orchestrator"], ["single", "Single agent"], ["investigator", "Recursive investigator"],
   ["monitor", "Persistent monitor"]] as any;
 const HELP: Record<P, string> = {
-  orchestrator: "The orchestrator routes to the minimum set of specialists (transactions, fraud, disputes, settlement, compliance, network & processor, revenue), runs independent ones in parallel behind a data-quality gate, then a report, rubric, policy review and independent judge. Agents it does not need are shown as skipped, with the reason.",
+  orchestrator: "The orchestrator routes to the minimum set of specialists (transactions, fraud, disputes, settlement, compliance, network & processor, revenue, knowledge graph), runs independent ones in parallel behind a data-quality gate, then a report, rubric, policy review and independent judge. Agents it does not need are shown as skipped, with the reason.",
   single: "One agent with typed read-only tools. Fast and cheap; best for a focused transactions question.",
   investigator: "Drills into an anomaly level by level (processor, issuer, wallet…), testing and rejecting hypotheses within a depth and tool-call budget. The hypothesis tree grows as it tests.",
   monitor: "A long-running agent: an hourly cursor evaluates rule sets on each completed window, de-duplicates alerts into episodes and escalates high-severity ones to the recursive investigator. Built from the monitor's persisted state.",
@@ -17,7 +17,8 @@ const HELP: Record<P, string> = {
 const EXAMPLES: Record<string, string[]> = {
   orchestrator: ["Give me a full end-to-end Apple Wallet health report for the last 7 days", "Full business health report for the last 30 days",
     "How is fraud performing?", "How are Visa and Mastercard performing?", "Which merchants are least profitable?",
-    "Why did the approval rate drop on 2026-12-14?", "Show transaction volume and top merchants"],
+    "Why did the approval rate drop on 2026-12-14?", "Show transaction volume and top merchants",
+    "Are any senders sharing the same cards?", "What did incident INC-2041 affect?", "How is S99001 connected to S99004?"],
   single: ["Show transaction volume and top merchants", "Why did approvals dip this week?"],
   investigator: ["Investigate the approval drop on 2026-12-14"],
 };

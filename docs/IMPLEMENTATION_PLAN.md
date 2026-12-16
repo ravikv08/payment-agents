@@ -64,6 +64,14 @@ Redefined 2026-12-16 as an "Agentic AI Payment Intelligence Command Center" (pro
   model/prompt/tool versions tracked in MLflow; release gate.
 - Security tests, shadow replay, Docker, deployment to Databricks Apps, demo script, interview guide.
 
+## Phase 5: Payments ontology + knowledge graph: **done locally**
+Ontology mapped to tables, graph built from it in DuckDB, typed graph tools + Knowledge Graph agent, abstention,
+optional Neo4j Community export (parity-checked). See docs/KNOWLEDGE_GRAPH.md.
+
+## Phase 6: Databricks + Claude (needs credentials)
+Deploy medallion + graph to Unity Catalog, run the agents against the SQL warehouse, run the Claude planner and
+measure it (routing paraphrases, abstention), Genie / managed MCP integration.
+
 ## Open decisions (need the person)
 | Decision | Default until decided |
 |---|---|

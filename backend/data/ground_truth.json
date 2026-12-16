@@ -18,6 +18,24 @@
   "structuring_sender": "S07777",
   "sanctions_sender": "S04242",
   "injection_merchant_id": "M0233",
+  "ring_senders": [
+    "S99001",
+    "S99002",
+    "S99003",
+    "S99004",
+    "S99005",
+    "S99006"
+  ],
+  "ring_merchants": [
+    "M0311",
+    "M0388"
+  ],
+  "ring_cards": [
+    "tok_19e642994e41b1f6",
+    "tok_36aedbf4569a8203",
+    "tok_39df1eb0da2319e7",
+    "tok_3b5b2a9d42a91a9d"
+  ],
   "short_pay_break_usd": 98.77,
   "processor_outage_date": "2026-12-14",
   "outage_processor": "PRC02",

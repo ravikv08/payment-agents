@@ -69,6 +69,7 @@ Observations recorded but not failures: `bronze_auth_duplicates_absorbed`, `late
 | A11 | late_auth_events | processor `PRC04` | 2026-12-13 00:00 → 2026-12-14 00:00 | data_platform | Authorisation events from one processor land in bronze 26-40 hours late |
 | A12 | duplicate_events | table `authorization_events` | 2026-12-15 23:59 → 2026-12-15 23:59 | data_platform | 0.5% of authorisation events replayed into bronze with the same event_id |
 | A13 | network_latency_degradation | network `mastercard` | 2026-12-07 18:00 → 2026-12-07 20:00 | networks | Mastercard authorisation latency 4-9x normal for 2 hours; no declines; a network status event exists |
+| A14 | shared_card_ring | sender_group `S99001,S99002,S99003,S99004,S99005,S99006` | 2026-11-29 00:00 → 2026-12-04 00:00 | graph | 6 senders reuse the same 4 card tokens for payouts to 2 merchants; each payment looks normal |
 
 ## Tables (silver data contract)
 
