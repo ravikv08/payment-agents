@@ -97,7 +97,7 @@ export function HealthRing({ score, state }: { score: number; state: string }) {
           strokeDasharray={`${(c * score) / 100} ${c}`} transform="rotate(-90 58 58)" />
       </svg>
       <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", textAlign: "center" }}>
-        <div><div className="ring-label">{score}</div><div className="small faint" style={{ marginTop: -4 }}>{state}</div></div>
+        <div><div className="ring-label">{score}</div><div className="faint" style={{ marginTop: -2, fontSize: 11, lineHeight: 1.1, maxWidth: 72, margin: "0 auto" }}>{state}</div></div>
       </div>
     </div>
   );
