@@ -35,7 +35,7 @@ cd backend
 python -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
 make -C .. data          # 100k synthetic transactions -> backend/data/finagent.duckdb (~6 s)
-make -C .. test          # 73 tests
+make -C .. test          # 90 tests
 make -C .. run           # http://localhost:8000
 curl -sN localhost:8000/api/ask -H 'content-type: application/json' \
      -d '{"question":"Why did our card approval rate drop this week?","pattern":"single"}'
