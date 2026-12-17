@@ -88,7 +88,7 @@ async def graph_path(ctx: ToolContext, a: dict) -> dict:
     cost = {s: 0}  # sum of intermediate degrees along the best path found so far
     frontier, seen, hit = [s], {s}, None
     for depth in range(1, a["max_hops"] + 1):
-        rows = await ctx.sql("""WITH f AS (SELECT unnest(:ids) AS id)
+        rows = await ctx.sql("""WITH f AS (SELECT vertex_id AS id FROM {gold_graph_vertices} WHERE vertex_id IN (:ids))
               SELECT f.id AS frm, CASE WHEN e.src = f.id THEN e.dst ELSE e.src END AS nxt, e.relationship, x.degree, x.vertex_type
               FROM f JOIN {gold_graph_edges} e ON e.src = f.id OR e.dst = f.id
               JOIN {gold_graph_vertices} x ON x.vertex_id = CASE WHEN e.src = f.id THEN e.dst ELSE e.src END""",
@@ -122,7 +122,7 @@ async def graph_path(ctx: ToolContext, a: dict) -> dict:
     chain.reverse()
     ids = [s] + [c[2] for c in chain]
     meta = {r["vertex_id"]: r for r in await ctx.sql(
-        "SELECT vertex_id, vertex_type, entity_id, label, degree FROM {gold_graph_vertices} WHERE vertex_id IN (SELECT unnest(:ids))",
+        "SELECT vertex_id, vertex_type, entity_id, label, degree FROM {gold_graph_vertices} WHERE vertex_id IN (:ids)",
         {"ids": ids})}
     edges = []
     for p, rel, n in chain:
@@ -168,13 +168,13 @@ async def shared_card_rings(ctx: ToolContext, a: dict) -> dict:
         rows = await ctx.sql("""SELECT COUNT(*) AS txns, SUM(t.amount_minor) AS amount_minor, COUNT(DISTINCT t.card_token) AS cards,
                   COUNT(DISTINCT t.merchant_id) AS merchants, AVG(t.fraud_score) AS avg_fraud_score,
                   SUM(CASE WHEN t.model_flagged THEN 1 ELSE 0 END) AS model_flagged, MIN(t.txn_ts) AS first_ts, MAX(t.txn_ts) AS last_ts
-                FROM {transactions} t WHERE t.txn_ts >= CAST(:start AS TIMESTAMP) AND t.sender_id IN (SELECT unnest(:g))""",
+                FROM {transactions} t WHERE t.txn_ts >= CAST(:start AS TIMESTAMP) AND t.sender_id IN (:g)""",
                              {"start": p["start"], "g": g})
         top = await ctx.sql("""SELECT t.card_token, COUNT(DISTINCT t.sender_id) AS senders, COUNT(*) AS txns FROM {transactions} t
-                WHERE t.txn_ts >= CAST(:start AS TIMESTAMP) AND t.sender_id IN (SELECT unnest(:g)) AND t.network <> 'bank_rail'
+                WHERE t.txn_ts >= CAST(:start AS TIMESTAMP) AND t.sender_id IN (:g) AND t.network <> 'bank_rail'
                 GROUP BY 1 HAVING COUNT(DISTINCT t.sender_id) >= 2 ORDER BY senders DESC, 1""", {"start": p["start"], "g": g})
         mer = await ctx.sql("""SELECT t.merchant_id, COUNT(*) AS txns, SUM(t.amount_minor) AS amount_minor FROM {transactions} t
-                WHERE t.txn_ts >= CAST(:start AS TIMESTAMP) AND t.sender_id IN (SELECT unnest(:g)) GROUP BY 1 ORDER BY txns DESC, 1 LIMIT 5""",
+                WHERE t.txn_ts >= CAST(:start AS TIMESTAMP) AND t.sender_id IN (:g) GROUP BY 1 ORDER BY txns DESC, 1 LIMIT 5""",
                             {"start": p["start"], "g": g})
         r = rows[0]
         out.append({"senders": g, "sender_count": len(g), "shared_cards": [x["card_token"] for x in top],
