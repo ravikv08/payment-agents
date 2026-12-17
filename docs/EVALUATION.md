@@ -159,3 +159,16 @@ See docs/KNOWLEDGE_GRAPH.md for the full table. `make suite` now has 136 cases: 
 investigator 8/8, abstention 20/22 (declined 10/12 off-topic, wrongly declined 0/10 vague in-scope), routing 38/46
 (34/34 builder questions, 4/12 reworded). Full reports now also run the Knowledge Graph agent (a deliberate change), and
 two reworded in-scope routing questions are wrongly declined by the keyword abstention rule.
+
+## Measured, Phase 6a: same suite on Databricks (2026-12-17, deterministic stand-in planner)
+Data in Unity Catalog (`workspace.finagent`), queries through a 2X-Small serverless SQL warehouse.
+
+| Check | Local DuckDB | Databricks SQL warehouse |
+|---|---|---|
+| Acceptance suite (136) | 126 (0.926) | 126 (0.926), same 10 failures (8 routing paraphrases, 2 abstention) |
+| Fact answers identical word for word | | 41/41 |
+| Monitor replay 7 d / 14 d | recall 4/5, 6/7 | identical alerts and scores |
+| Fact case latency p50 / p95 | 47 / 2,052 ms | 1,269 / 2,493 ms |
+
+First warehouse run scored 121/136: five graph cases failed on a DuckDB-only `unnest`, fixed with portable bound
+IN-lists. Details and caveats: docs/DATABRICKS_DEPLOYMENT.md. Model quality is still unmeasured (no Claude credential).

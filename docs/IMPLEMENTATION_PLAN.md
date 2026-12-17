@@ -68,9 +68,12 @@ Redefined 2026-12-16 as an "Agentic AI Payment Intelligence Command Center" (pro
 Ontology mapped to tables, graph built from it in DuckDB, typed graph tools + Knowledge Graph agent, abstention,
 optional Neo4j Community export (parity-checked). See docs/KNOWLEDGE_GRAPH.md.
 
-## Phase 6: Databricks + Claude (needs credentials)
-Deploy medallion + graph to Unity Catalog, run the agents against the SQL warehouse, run the Claude planner and
-measure it (routing paraphrases, abstention), Genie / managed MCP integration.
+## Phase 6: Databricks + Claude
+- 6a **done** (2026-12-17): medallion + graph deployed to `workspace.finagent` (54 tables, row counts match), agents,
+  136-case suite and monitor replay run on the SQL warehouse: 126/136, identical to local; 41/41 fact answers
+  identical. See docs/DATABRICKS_DEPLOYMENT.md.
+- 6b next: per-agent service principals + apply generated grants; Claude planner (API key or AI Gateway) and measure
+  routing paraphrases + abstention; Databricks App + bundle deploy; MLflow on Databricks; Genie lane; managed MCP.
 
 ## Open decisions (need the person)
 | Decision | Default until decided |

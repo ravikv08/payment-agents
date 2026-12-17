@@ -21,7 +21,7 @@ def render() -> str:
              "-- Least-privilege Unity Catalog grants: one service principal per agent, SELECT on exactly the tables its",
              "-- tools declare. The app mints a short-lived token for that principal per run (OAuth M2M / token federation),",
              "-- so the platform enforces the same boundary as the app gateway. Parameters: :catalog, :schema.",
-             "-- Status: not yet applied to a workspace (credentials pending).", "", "USE CATALOG IDENTIFIER(:catalog);", ""]
+             "-- Status: not yet applied. Tables are deployed (workspace.finagent); the per-agent service principals do not exist yet.", "", "USE CATALOG IDENTIFIER(:catalog);", ""]
     for agent, pol in AGENT_POLICY.items():
         sp = f"`finagent-{agent.replace('_', '-')}-sp`"
         tabs = tables_for(agent)

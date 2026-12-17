@@ -6,7 +6,7 @@ for a **hypothetical** push-to-card / account-to-account / card-issuing processo
 > TabaPay is used only as the inspiration for the demo client's business model. This project is not affiliated
 > with, sponsored by, or endorsed by TabaPay, and contains no TabaPay data. All data is generated.
 
-## Status (Phases 1-4 done in local mode; Databricks and Claude runs wait for credentials)
+## Status (Phases 1-5 done locally; Phase 6a runs on Databricks; Claude runs wait for a credential)
 
 | Area | State | Evidence |
 |---|---|---|
@@ -14,8 +14,9 @@ for a **hypothetical** push-to-card / account-to-account / card-issuing processo
 | Bronze → silver → gold, DQ, idempotency | Done, local (DuckDB) | 14/14 DQ checks pass; 929 replayed events absorbed; 273 late events visible |
 | Governed metric catalog | Done | `backend/finagent/data/metrics.py`, rendered into `docs/DATA_MODEL.md` |
 | Single Transaction Intelligence agent + API | Done, **local stand-in mode** | finds the planted processor outage and cites incident INC-2041 |
-| Verified calculations, authorization, idempotency tests | Done | part of 155 passing tests (`make test`) |
-| Databricks foundation job + bundle + UC grants | Written, **not yet run** on a workspace | `databricks.yml`, `databricks/jobs/` |
+| Verified calculations, authorization, idempotency tests | Done | part of 156 passing tests (`make test`) |
+| Unity Catalog deploy + agents on a SQL warehouse | **Done** (2026-12-17): 54 tables in `workspace.finagent`; suite 126/136 on the warehouse, identical to local | `make dbx-deploy`, `make dbx-suite`, docs/DATABRICKS_DEPLOYMENT.md |
+| Spark foundation job + bundle + per-agent UC grants | Written, **not yet run** (grants need per-agent service principals) | `databricks.yml`, `databricks/jobs/`, `databricks/sql/grants.sql` |
 | Claude mode | Implemented, **not yet run** with a key | `backend/finagent/llm.py` |
 | Multi-agent orchestrator (Phase 2) | Done, local | 6 specialists + report on a checkpointed dependency graph; durable tasks with idempotency, timeout, retry, cancellation, restart recovery |
 | Single vs multi-agent benchmark | Done, local | `python -m evals.benchmark`; results in docs/EVALUATION.md |

@@ -1,6 +1,9 @@
 PY ?= $(shell command -v python >/dev/null 2>&1 && echo python || echo python3)
 export MLFLOW_DISABLE_TELEMETRY = true
-.PHONY: data data-1m test suite docker graph-export neo4j-parity eval eval-monitor run live ui ui-dev docs
+CATALOG ?= workspace
+SCHEMA ?= finagent
+DBX = FINAGENT_DATA_BACKEND=databricks FINAGENT_CATALOG=$(CATALOG) FINAGENT_SCHEMA=$(SCHEMA)
+.PHONY: dbx-check dbx-deploy dbx-suite dbx-parity dbx-monitor dbx-run data data-1m test suite docker graph-export neo4j-parity eval eval-monitor run live ui ui-dev docs
 data:
 	cd backend && $(PY) -m finagent.data.medallion --rows 100000
 data-1m:
@@ -29,3 +32,15 @@ ui-dev:
 	cd frontend && npm run dev
 docs:
 	cd backend && $(PY) scripts/render_data_model.py && $(PY) scripts/render_grants.py
+dbx-check:
+	cd backend && $(PY) scripts/dbx_check.py
+dbx-deploy:
+	cd backend && $(PY) scripts/deploy_databricks.py --catalog $(CATALOG) --schema $(SCHEMA)
+dbx-suite:
+	cd backend && $(DBX) FINAGENT_TRACING=0 $(PY) -m evals.suite
+dbx-parity:
+	cd backend && FINAGENT_CATALOG=$(CATALOG) FINAGENT_SCHEMA=$(SCHEMA) FINAGENT_TRACING=0 $(PY) scripts/parity_check.py
+dbx-monitor:
+	cd backend && $(DBX) FINAGENT_TRACING=0 $(PY) -m evals.monitor_eval --days 7
+dbx-run:
+	cd backend && $(DBX) $(PY) -m uvicorn app.main:app --port 8000

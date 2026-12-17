@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import re
 import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -27,6 +28,7 @@ class ToolContext:
     async def sql(self, template: str, params: dict[str, Any], max_rows: int | None = None) -> list[dict]:
         names = {t: self.settings.table(t) for t in self.tables}
         text = template.format(**names)
+        text, params = expand_list_params(text, params)
         qid = "q_" + hashlib.sha256((text + json.dumps(params, sort_keys=True, default=str)).encode()).hexdigest()[:12]
         rows = await self.store.query(text, params, max_rows or self.settings.max_rows_per_tool)
         self.queries.append({"query_id": qid, "sql_sha256": hashlib.sha256(text.encode()).hexdigest()[:16],
@@ -35,6 +37,20 @@ class ToolContext:
 
     def start(self, days: int) -> str:
         return (self.anchor - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def expand_list_params(text: str, params: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """Portable IN-lists: `x IN (:ids)` with a list value becomes `x IN (:ids_0, :ids_1, ...)`, still fully bound.
+    DuckDB and Databricks SQL disagree on array parameters (unnest vs explode), so lists never reach the driver."""
+    lists = {k: v for k, v in params.items() if isinstance(v, (list, tuple))}
+    if not lists:
+        return text, params
+    out = {k: v for k, v in params.items() if k not in lists}
+    for k, vals in lists.items():
+        keys = [f"{k}_{i}" for i in range(len(vals))]
+        out.update(zip(keys, vals))
+        text = re.sub(rf"\(:{k}\)", "(" + (", ".join(":" + x for x in keys) or "NULL") + ")", text)
+    return text, out
 
 
 @dataclass

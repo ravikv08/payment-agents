@@ -190,3 +190,16 @@ def test_grounding_ignores_iso_dates_and_clock_times():
     assert score == 1.0 and bad == []
     score, bad = grounding("On 2026-12-12 approval was 77.7%.", {"a": 89.46})
     assert bad == ["77.7%"]
+
+
+def test_in_list_params_are_expanded_and_still_bound():
+    """Graph tools pass id lists; they must stay parameterised and avoid dialect-specific unnest/explode."""
+    from finagent.tools.registry import expand_list_params
+
+    text, params = expand_list_params("SELECT 1 FROM v WHERE id IN (:ids) AND t = :t", {"ids": ["a", "b'; drop"], "t": 1})
+    assert text == "SELECT 1 FROM v WHERE id IN (:ids_0, :ids_1) AND t = :t"
+    assert params == {"ids_0": "a", "ids_1": "b'; drop", "t": 1}
+    text, params = expand_list_params("WHERE id IN (:ids)", {"ids": []})
+    assert text == "WHERE id IN (NULL)" and params == {}
+    src = open("finagent/tools/graph.py").read()
+    assert "unnest" not in src

@@ -1,0 +1,57 @@
+{
+ "note": "in-sample: thresholds were tuned on this dataset",
+ "runs": [
+  {
+   "replay_days": 7,
+   "ticks": 168,
+   "seconds": 226.24,
+   "alerts": 7,
+   "true_positive_alerts": 5,
+   "precision": 0.714,
+   "confirmed_alerts": 5,
+   "precision_confirmed": 1.0,
+   "labels_in_scope": [
+    "A10",
+    "A4",
+    "A6",
+    "A1",
+    "A5"
+   ],
+   "labels_detected": [
+    "A1",
+    "A10",
+    "A5",
+    "A6"
+   ],
+   "recall": 0.8
+  },
+  {
+   "replay_days": 14,
+   "ticks": 336,
+   "seconds": 378.8,
+   "alerts": 11,
+   "true_positive_alerts": 8,
+   "precision": 0.727,
+   "confirmed_alerts": 7,
+   "precision_confirmed": 1.0,
+   "labels_in_scope": [
+    "A10",
+    "A13",
+    "A3",
+    "A4",
+    "A6",
+    "A1",
+    "A5"
+   ],
+   "labels_detected": [
+    "A1",
+    "A10",
+    "A13",
+    "A3",
+    "A5",
+    "A6"
+   ],
+   "recall": 0.857
+  }
+ ]
+}
