@@ -20,3 +20,6 @@ backend/data/routing_eval.json
 backend/data/suite.json
 backend/data/neo4j/
 backend/data/neo4j_parity.json
+*.egg-info/
+backend/data/databricks_deploy_manifest.json
+backend/data/parity.json
