@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 from finagent.config import SETTINGS
+from finagent.tools.presentation import describe_error, render
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_TURNS = 10
@@ -52,6 +53,7 @@ async def claude_tool_loop(system: str, user: str, tools: list[Any], run_tool: T
         api_tools.append({"type": "wait_20261101", "name": "wait", "max_wait_seconds": MAX_WAIT_SECONDS})
     messages: list[dict] = [{"role": "user", "content": user}]
     running: dict[str, asyncio.Task] = {}
+    names: dict[str, str] = {}  # tool_use_id -> tool name of each background job
     calls: list[dict] = []
     usage = {"input_tokens": 0, "output_tokens": 0}
 
@@ -61,8 +63,8 @@ async def claude_tool_loop(system: str, user: str, tools: list[Any], run_tool: T
             if task.done():
                 del running[tid]
                 err = task.exception()
-                out.append({"type": "tool_result", "tool_use_id": tid, "content": f"Error: {err}", "status": "failed"}
-                           if err else {"type": "tool_result", "tool_use_id": tid, "content": json.dumps(task.result())})
+                out.append({"type": "tool_result", "tool_use_id": tid, "content": describe_error(err, names[tid]), "status": "failed"}
+                           if err else {"type": "tool_result", "tool_use_id": tid, "content": render(task.result())})
         return out
 
     async def first_result(block) -> dict:
@@ -70,15 +72,16 @@ async def claude_tool_loop(system: str, user: str, tools: list[Any], run_tool: T
         calls.append({"tool": name, "args": args})
         await on_event("tool_call", {"tool": name, "args": args})
         if name in by_name and by_name[name].slow:
+            names[block.id] = name
             running[block.id] = asyncio.create_task(run_tool(name, args))
             await on_event("tool_async", {"tool": name})
             return {"type": "tool_result", "tool_use_id": block.id, "status": "running",
                     "content": f"{name} started as a background job. It is still running."}
         try:
             res = await run_tool(name, args)
-            return {"type": "tool_result", "tool_use_id": block.id, "content": json.dumps(res)}
+            return {"type": "tool_result", "tool_use_id": block.id, "content": render(res)}
         except Exception as e:  # denied / invalid / failed calls go back to Claude, not up the stack
-            return {"type": "tool_result", "tool_use_id": block.id, "status": "failed", "content": f"Error: {e}"}
+            return {"type": "tool_result", "tool_use_id": block.id, "status": "failed", "content": describe_error(e, name)}
 
     try:
         for _ in range(MAX_TURNS):

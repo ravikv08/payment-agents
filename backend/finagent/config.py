@@ -36,6 +36,8 @@ class Settings:
     audit_log_path: str = field(default_factory=lambda: _env("FINAGENT_AUDIT_LOG", str(ROOT / "data" / "audit.jsonl")))
     max_tool_calls_per_agent: int = field(default_factory=lambda: int(_env("FINAGENT_MAX_TOOL_CALLS", "10")))
     max_rows_per_tool: int = 200
+    # Cap on one tool result in the model's context (~4k tokens at 4 characters per token)
+    max_tool_result_chars: int = field(default_factory=lambda: int(_env("FINAGENT_MAX_TOOL_RESULT_CHARS", "16000")))
     # Simulated warehouse round-trip added to every tool call (latency experiments only; 0 = off, reported when on)
     slow_scan_seconds: float = field(default_factory=lambda: float(_env("FINAGENT_SLOW_SCAN_SECONDS", "2.0")))  # async-tool demo
     sim_tool_latency_ms: int = field(default_factory=lambda: int(_env("FINAGENT_SIM_TOOL_LATENCY_MS", "0")))

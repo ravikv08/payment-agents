@@ -14,6 +14,7 @@ platform, outside the LLM. Status column: what is implemented and tested today v
 | Row limits, timeouts, call budgets | 200 rows/tool (configurable), 60 s per call, 10 calls per agent per run | Tested (budget) |
 | Retrieved content is untrusted | Gateway sanitizer replaces instruction-like text in data fields; prompts state data is not instructions | Tested (injected merchant name A9 never reaches an answer) |
 | PII / PAN protection | Tokens only in data; Luhn-based PAN and email redaction on every answer; DQ check on token format | Tested |
+| No internal details in tool errors | The model gets fixable argument errors and retry advice; exception text (SQL, hosts) stays in the audit log | Tested |
 | Audit | Hash-chained JSONL per tool call incl. query IDs; UC `agent_audit` (append-only) on Databricks | Chain tamper test passes; UC sink untested until deploy |
 | Secrets | Databricks secret scope via `valueFrom`; app refuses to start on Databricks with the dev token secret | Implemented |
 | Human approval for sensitive operations | No write or money-movement tools exist; recommendations only | By construction |

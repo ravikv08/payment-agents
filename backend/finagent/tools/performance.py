@@ -64,7 +64,8 @@ def _ts(v) -> datetime:
 # --------------------------------------------------------------------------- network & processor performance agent
 @tool("network_performance", "Card networks (Visa, Mastercard, Amex, Discover) and the bank rail in the window vs the "
       "prior window of equal length: volume, approval rate, issuer-unavailable (91) and system-error (96) decline "
-      "rates, auth latency, network status events and availability.", {"days": DAYS},
+      "rates, auth latency, network status events and availability. Use it for Visa/Mastercard comparisons. A drop in one "
+      "network can come from the processor carrying it, so check processor_performance before blaming the network.", {"days": DAYS},
       tables=("gold_txn_hourly", "gold_auth_latency_hourly", "network_status_events"))
 async def network_performance(ctx: ToolContext, a: dict) -> dict:
     days = a["days"]
@@ -94,7 +95,8 @@ async def network_performance(ctx: ToolContext, a: dict) -> dict:
 
 
 @tool("processor_performance", "Processors (PRC01-PRC05) in the window vs the prior window of equal length: volume, "
-      "approval rate, system-error (96) decline rate and auth latency. Use incident_log to corroborate.", {"days": DAYS},
+      "approval rate, system-error (96) decline rate and auth latency. Use it for 'is a processor down'. Averages over a long "
+      "window hide short outages: use days 1 or 7, and incident_log to corroborate.", {"days": DAYS},
       tables=("gold_txn_hourly", "gold_auth_latency_hourly"))
 async def processor_performance(ctx: ToolContext, a: dict) -> dict:
     days = a["days"]
@@ -115,7 +117,8 @@ async def processor_performance(ctx: ToolContext, a: dict) -> dict:
 
 # --------------------------------------------------------------------------- revenue & profitability agent
 @tool("revenue_summary", "Revenue (merchant fees), costs (interchange, network, processor fees), net revenue, net margin "
-      "and take rate for the window vs the prior window of equal length, overall and by product.", {"days": DAYS},
+      "and take rate for the window vs the prior window of equal length, overall and by product. Use it for revenue, margin "
+      "or cost questions. For which merchants earn or lose money, use merchant_profitability.", {"days": DAYS},
       tables=("gold_txn_hourly",))
 async def revenue_summary(ctx: ToolContext, a: dict) -> dict:
     days = a["days"]
@@ -138,8 +141,9 @@ async def revenue_summary(ctx: ToolContext, a: dict) -> dict:
 
 
 @tool("merchant_profitability", "Merchant clients ranked by net revenue in the window (fees minus pass-through costs), "
-      "plus the lowest-margin merchants with at least 50 transactions. Fictional merchant names.", {"days": DAYS, "limit": LIMIT},
-      tables=("gold_txn_hourly", "merchants"))
+      "plus the lowest-margin merchants with at least 50 transactions. Use it for 'who is least profitable'. Returns two "
+      "lists of `limit` rows each. Merchant names are fictional.", {"days": DAYS, "limit": LIMIT},
+      tables=("gold_txn_hourly", "merchants"), concise_drop=("archetype", "pricing_plan"))
 async def merchant_profitability(ctx: ToolContext, a: dict) -> dict:
     # Ranking and totals are done in SQL (ORDER BY + LIMIT): never rank a row-capped, unordered result in Python.
     per = f"""SELECT g.merchant_id, m.merchant_name, m.archetype, m.pricing_plan, {AGG},

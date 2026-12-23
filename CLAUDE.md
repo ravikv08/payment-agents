@@ -15,12 +15,15 @@ Requirements baseline: the FinAgent Intelligence PRD (summarised in docs/IMPLEME
 
 ## Commands (from repo root)
 - `make data` rebuild the 100k local dataset; `make test` full suite; `make eval` MLflow eval; `make run` API on :8000
+- `make tool-eval` tool-use eval (offline; `cd backend && python -m evals.tool_eval --claude` runs it with Claude, billed)
 - `make docs` regenerate docs/DATA_MODEL.md from code after changing schema, metrics or anomalies
 
 ## Conventions
 - Prefer deterministic code; the LLM plans and explains, SQL computes.
 - New metric: add to `finagent/data/metrics.py`, add a pandas recomputation to `tests/test_data_foundation.py`, run `make docs`.
 - New tool: declare its tables, schema with enums/patterns, grant it in AGENT_POLICY, run `make docs`, add a denial test.
+  Write the description for the model (when to use it, which tool instead), raise `ToolInputError` for fixable arguments, and
+  give an `example` when an argument has a pattern. See docs/TOOL_DESIGN.md.
 - Specialists run as durable tasks: keep agent work idempotent for the same (run, agent, inputs); raise ConnectionError /
   TimeoutError for transient failures (retried), anything else fails fast.
 - Re-run only failing tests while fixing; full suite before commit.

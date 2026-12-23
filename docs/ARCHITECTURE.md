@@ -116,5 +116,7 @@ In short:
    business-time window, recorded in the audit log, and returned with the answer.
 5. **Correlation is not causation.** The single agent tests competing hypotheses (processor vs issuer) and calls a
    cause "supported" only when an independent record (incident log) corroborates it.
-6. **Labelled local mode.** Stand-in mode exists so the system is testable without credentials; it is reported in
+6. **Tools are designed for the model that calls them.** Descriptions say when to use a tool, errors say how to fix the call,
+   and results are shortened with a notice while the evidence trail keeps everything. See docs/TOOL_DESIGN.md.
+7. **Labelled local mode.** Stand-in mode exists so the system is testable without credentials; it is reported in
    `/api/health` and in every answer and is never presented as a model.

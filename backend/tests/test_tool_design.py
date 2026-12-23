@@ -1,0 +1,235 @@
+"""Tools as an interface for a model: definitions, errors, and what enters the context (docs/TOOL_DESIGN.md)."""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from types import SimpleNamespace
+
+import pytest
+
+from evals import tool_eval
+from finagent import analytics, llm
+from finagent.agents.base import Runtime, Task
+from finagent.agents.specialists import SPECIALISTS
+from finagent.data.store import get_store
+from finagent.events import Emitter
+from finagent.security.audit import AuditLog
+from finagent.security.gateway import AGENT_POLICY, PolicyViolation, RunScope, ToolGateway, validate_args
+from finagent.security.identity import issue_token
+from finagent.tools.presentation import describe_error, model_view, render, split_format
+from finagent.tools.registry import TOOLS, ToolContext, ToolInputError
+
+MODEL_TOOLS = [t for t in TOOLS.values() if t.model_facing]
+
+
+def run(c):
+    return asyncio.run(c)
+
+
+def call(agent, tool, args, tmp_path, store=None):
+    gw = ToolGateway(store or get_store(), audit=AuditLog(tmp_path / "a.jsonl"))
+    tok = issue_token(agent, "td", AGENT_POLICY[agent]["tools"])
+    return run(gw.invoke(tok.raw, tool, args, RunScope("td", "u", {}, run(analytics.now()))))
+
+
+# ------------------------------------------------------------------------------------------- definitions
+@pytest.mark.parametrize("t", MODEL_TOOLS, ids=lambda t: t.name)
+def test_definition_explains_itself_and_is_valid_for_strict_mode(t):
+    api = t.api_schema()
+    assert len(t.description) >= 120
+    text = json.dumps(api["input_schema"])
+    for keyword in ("maxItems", "minimum", "maximum", "oneOf"):  # strict tool use rejects these with a 400
+        assert f'"{keyword}"' not in text
+    assert api["strict"] and set(api["input_schema"]["required"]) == set(api["input_schema"]["properties"])
+    for name, p in api["input_schema"]["properties"].items():
+        assert p.get("description") or name.endswith(("_type", "_id")), f"{t.name}.{name} has no description"
+    validate_args(t.input_schema, t.example_args())
+    assert "response_format" not in t.input_schema["properties"]  # presentation only: the gateway never sees it
+
+
+def test_descriptions_only_point_to_tools_the_reader_has():
+    """Sending an agent to a tool it is not granted would cause a denied call."""
+    for agent, policy in AGENT_POLICY.items():
+        for name in policy["tools"]:
+            named = {t for t in TOOLS if t != name and re.search(rf"\b{t}\b", json.dumps(TOOLS[name].api_schema()))}
+            assert named <= set(policy["tools"]), f"{agent}: {name} points to {named - set(policy['tools'])}"
+
+
+def test_code_only_tools_are_granted_only_to_the_monitor():
+    code_only = {t.name for t in TOOLS.values() if not t.model_facing}
+    assert code_only == set(AGENT_POLICY["monitor"]["tools"])
+    assert not any(code_only & set(p["tools"]) for a, p in AGENT_POLICY.items() if a != "monitor")
+
+
+# ------------------------------------------------------------------------------------------- errors
+def test_every_malformed_call_gets_a_message_that_leads_to_a_working_call():
+    rows = run(tool_eval.error_quality())
+    assert [r for r in rows if not r["pass"]] == []
+
+
+def test_all_problems_are_reported_at_once():
+    with pytest.raises(ToolInputError) as e:
+        validate_args(TOOLS["top_merchants"].input_schema, {"days": 45, "wallet": "applepay", "region": "US"})
+    msg = str(e.value)
+    assert "days=45" in msg and "did you mean apple_pay?" in msg and "region is not an argument" in msg and "limit is missing" in msg
+
+
+def test_max_items_is_still_enforced_by_the_gateway():
+    f = {"dimension": "wallet", "value": "apple_pay"}
+    with pytest.raises(ToolInputError, match="maximum is 3"):
+        validate_args(TOOLS["metric_daily"].input_schema, {"metric": "approval_rate", "days": 7, "filters": [f] * 4})
+
+
+def test_denial_lists_only_the_callers_own_tools(tmp_path):
+    with pytest.raises(PolicyViolation) as e:
+        call("settlement", "chargeback_rate", {"days": 30}, tmp_path)
+    assert "settlement_summary, settlement_exceptions" in str(e.value) and "fraud_model_performance" not in str(e.value)
+
+
+def test_internal_errors_do_not_reach_the_model():
+    msg = describe_error(RuntimeError("SELECT secret FROM finagent_poc.payments.x on host abc"), "top_merchants")
+    assert "SELECT" not in msg and "host" not in msg and "Do not repeat" in msg
+    assert "smaller window" in describe_error(asyncio.TimeoutError(), "top_merchants")  # str(TimeoutError()) is empty
+    assert "once" in describe_error(ConnectionError("10.0.0.1 refused"), "x") and "10.0" not in describe_error(ConnectionError("10.0.0.1"), "x")
+
+
+# ------------------------------------------------------------------------------------------- responses
+def test_concise_view_keeps_planted_facts():
+    assert [r for r in run(tool_eval.facts_kept()) if not r["pass"]] == []
+
+
+def test_concise_view_says_what_it_left_out(tmp_path):
+    t = TOOLS["metric_daily"]
+    full = call("transactions", "metric_daily", {"metric": "approval_rate", "days": 90, "filters": []}, tmp_path)
+    before = json.dumps(full)
+    view = model_view(t, full)
+    assert view["series"] == full["series"][-14:] and view["worst_day"] == full["worst_day"]
+    assert view["_notes"] == [f"series: last 14 of {len(full['series'])} rows. For the rest, repeat with response_format='detailed'."]
+    assert model_view(t, full, "detailed")["series"] == full["series"]
+    assert json.dumps(full) == before  # the evidence copy is never modified
+    assert view["_evidence"]["query_ids"] == full["_evidence"]["query_ids"] and view["_evidence"]["window"]
+
+
+def test_cents_are_dropped_only_next_to_the_usd_figure():
+    t = TOOLS["top_merchants"]
+    view = model_view(t, {"a": [{"amount_minor": 100, "amount_usd": 1.0}], "b": {"fee_minor": 5}})
+    assert view["a"] == [{"amount_usd": 1.0}] and view["b"] == {"fee_minor": 5}
+
+
+def test_size_cap_holds_in_both_formats_and_is_announced():
+    t = TOOLS["top_merchants"]
+    big = {"merchants": [{"merchant_id": f"M{i:04}", "approved_usd": float(i)} for i in range(2000)]}
+    for fmt in ("concise", "detailed"):
+        view = model_view(t, big, fmt, max_chars=4000)
+        assert len(render(view)) <= 4000 and view["merchants"][0]["merchant_id"] == "M0000"
+        assert "of 2000 rows" in view["_notes"][0] and "narrow the call" in view["_notes"][0]
+    assert "too large" in model_view(t, {"blob": "x" * 9000}, max_chars=4000)["_notes"][0]
+
+
+def test_row_cap_is_never_silent(tmp_path):
+    ctx = ToolContext(tool_eval.SETTINGS, get_store(), ("merchants",), {}, run(analytics.now()))
+    rows = run(ctx.sql("SELECT merchant_id FROM {merchants}", {}, max_rows=5))
+    assert len(rows) == 5 and ctx.queries[0]["row_cap_hit"] == 5
+    total = run(ctx.sql("SELECT COUNT(*) AS n FROM {merchants}", {}, max_rows=1))  # exactly full is not cut off
+    assert len(total) == 1 and "row_cap_hit" not in ctx.queries[1]
+    note = model_view(TOOLS["top_merchants"], {"_evidence": {"query_ids": [], "window": {}, "row_cap_hit": 5}})["_notes"][0]
+    assert "limit of 5 rows" in note
+
+
+def test_empty_results_explain_themselves_and_invent_nothing(tmp_path):
+    bad_filter = [{"dimension": "processor_id", "value": "PRC99"}]
+    m = call("transactions", "metric_daily", {"metric": "approval_rate", "days": 7, "filters": bad_filter}, tmp_path)
+    assert m["series"] == [] and m["worst_day"] is None and "filter values" in m["note"]
+    s = call("transactions", "segment_breakdown", {"metric": "approval_rate", "day": "2030-01-01", "baseline_days": 7,
+                                                    "dimension": "wallet", "filters": []}, tmp_path)
+    assert s["segment_txns_day"] == 0 and "latest data is from 2026-12-15" in s["note"]
+    assert "sender:S07777" in call("graph", "graph_neighbourhood", {"entity_type": "sender", "entity_id": "S00", "hops": 1,
+                                                                    "limit": 5}, tmp_path)["note"]
+    inc = call("graph", "incident_blast_radius", {"incident_id": "INC-999999", "limit": 5}, tmp_path)
+    assert inc["found"] is False and "INC-2041" in inc["note"]
+
+
+def test_empty_window_reports_zero_declines_and_screenings(tmp_path):
+    class Empty:
+        async def query(self, sql, params, max_rows):
+            return []
+    ctx = lambda name: ToolContext(tool_eval.SETTINGS, Empty(), TOOLS[name].tables, {}, run(analytics.now()))  # noqa: E731
+    assert run(TOOLS["decline_breakdown"].fn(ctx("decline_breakdown"), {"days": 7, "wallet": "any"}))["total_declines"] == 0
+    assert run(TOOLS["screening_summary"].fn(ctx("screening_summary"), {"days": 7}))["screenings"] == 0
+
+
+def test_metric_daily_covers_the_removed_daily_trend_tool(tmp_path):
+    assert "daily_trend" not in TOOLS
+    out = call("transactions", "metric_daily", {"metric": "approval_rate", "days": 30, "filters": []}, tmp_path)
+    vol = call("transactions", "txn_volume_summary", {"days": 30, "wallet": "any"}, tmp_path)
+    assert sum(r["n"] for r in out["series"]) == vol["total_txns"]
+    assert sum(r["approved_usd"] for r in out["series"]) == pytest.approx(vol["approved_usd"], abs=0.5)
+
+
+def test_response_format_is_split_off_before_the_gateway():
+    args = {"days": 7, "response_format": "detailed"}
+    assert split_format(args) == ({"days": 7}, "detailed") and "response_format" in args
+    assert split_format({"days": 7})[1] == "concise"
+    with pytest.raises(ToolInputError):
+        split_format({"response_format": "verbose"})
+
+
+# ------------------------------------------------------------------------------------------- the Claude loop
+class _Block(SimpleNamespace):
+    def model_dump(self, exclude_none=True):
+        return dict(vars(self))
+
+
+class _FakeClaude:
+    """Scripted responses in place of the API; records what each request would have sent."""
+
+    def __init__(self, turns):
+        self.turns, self.requests = iter(turns), []
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
+
+    async def _create(self, **kw):
+        self.requests.append({**kw, "messages": list(kw["messages"])})
+        blocks = next(self.turns)
+        return SimpleNamespace(content=blocks, usage=SimpleNamespace(input_tokens=10, output_tokens=5),
+                               stop_reason="tool_use" if any(b.type == "tool_use" for b in blocks) else "end_turn")
+
+
+def test_claude_loop_shapes_context_and_keeps_full_evidence(monkeypatch, tmp_path):
+    use = lambda i, name, **a: _Block(type="tool_use", id=i, name=name, input=a)  # noqa: E731
+    fake = _FakeClaude([
+        [use("a", "metric_daily", metric="approval_rate", days=90, filters=[], response_format="concise"),
+         use("b", "top_merchants", days=45, wallet="any", limit=5, response_format="concise"),
+         use("c", "chargeback_rate", days=30, response_format="concise")],
+        [_Block(type="text", text="Done.\nCaveat: none.")]])
+    monkeypatch.setattr(llm, "_client", lambda: fake)
+    gw = ToolGateway(get_store(), audit=AuditLog(tmp_path / "a.jsonl"))
+    rt = Runtime(gw, RunScope("loop", "u", {}, run(analytics.now())), Emitter("loop"), "anthropic")
+    res = run(SPECIALISTS["transactions"].run(Task("q", 90, "any"), rt))
+    a, b, c = fake.requests[1]["messages"][-1]["content"]
+    assert len(json.loads(a["content"])["series"]) == 14 and "_notes" in a["content"]
+    assert len(res.findings["metric_daily"]["series"]) == 90  # evidence and grounding use the complete result
+    assert b["status"] == "failed" and "days=45 is not allowed" in b["content"]
+    assert c["status"] == "failed" and "Your tools:" in c["content"]
+    assert (res.status, res.tool_errors, res.denied_calls) == ("done", 2, 1)
+    assert res.usage == {"input_tokens": 20, "output_tokens": 10}
+
+
+def test_background_job_failure_is_explained(monkeypatch, tmp_path):
+    async def boom(ctx, a):
+        raise RuntimeError("SELECT * FROM internal_table")
+    monkeypatch.setattr(TOOLS["deep_scan_missed_fraud"], "fn", boom)
+    fake = _FakeClaude([
+        [_Block(type="tool_use", id="s", name="deep_scan_missed_fraud", input={"days": 30, "response_format": "concise"})],
+        [_Block(type="text", text="Waiting.")], [_Block(type="text", text="Unavailable.")]])
+    monkeypatch.setattr(llm, "_client", lambda: fake)
+    gw = ToolGateway(get_store(), audit=AuditLog(tmp_path / "a.jsonl"))
+    rt = Runtime(gw, RunScope("bg", "u", {}, run(analytics.now())), Emitter("bg"), "anthropic")
+    run(SPECIALISTS["fraud"].run(Task("q", 30, "any"), rt))
+    sent = json.dumps(fake.requests[-1]["messages"][1:], default=str)
+    assert "deep_scan_missed_fraud failed inside the tool" in sent and "internal_table" not in sent
+
+
+def test_eval_tasks_are_answerable_with_the_tools(monkeypatch):
+    monkeypatch.setenv("FINAGENT_LLM", "standin")
+    assert [(r["question"], r["missing"]) for r in run(tool_eval.tasks("standin")) if not r["pass"]] == []

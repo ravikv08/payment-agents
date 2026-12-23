@@ -7,6 +7,8 @@ untrusted output -> audit (metadata only, never row data).
 from __future__ import annotations
 
 import asyncio
+import difflib
+import json
 import re
 import time
 from dataclasses import dataclass
@@ -18,18 +20,18 @@ from finagent.security.audit import AuditLog, get_audit
 from finagent.security.guardrails import sanitize_value
 from finagent.security.identity import AuthError, verify_token
 import finagent.tools  # noqa: F401  (registers all tools)
-from finagent.tools.registry import TOOLS, ToolContext
+from finagent.tools.registry import TOOLS, ToolContext, ToolInputError
 
 # Least-privilege policy. Tables are derived from the tools, so the grant is exactly what the tools need.
 AGENT_POLICY: dict[str, dict[str, Any]] = {
     # pattern 1: single agent
-    "transaction_intel": {"tools": ["txn_volume_summary", "top_merchants", "daily_trend", "decline_breakdown",
+    "transaction_intel": {"tools": ["txn_volume_summary", "top_merchants", "decline_breakdown",
                                     "metric_daily", "segment_breakdown", "incident_log"], "blackboard": []},
     # pattern 2: orchestrated specialists
     "orchestrator": {"tools": [], "blackboard": []},
     # Phase 2 benchmark: the plain Transactions specialist missed root causes the single agent found, so the
     # orchestrator's Transactions specialist now carries the Transaction Intelligence drill-down (same tools).
-    "transactions": {"tools": ["txn_volume_summary", "top_merchants", "daily_trend", "decline_breakdown",
+    "transactions": {"tools": ["txn_volume_summary", "top_merchants", "decline_breakdown",
                                "metric_daily", "segment_breakdown", "incident_log"], "blackboard": []},
     "fraud": {"tools": ["fraud_model_performance", "missed_fraud_breakdown", "fraud_hotspot_merchants",
                         "deep_scan_missed_fraud"], "blackboard": []},
@@ -59,38 +61,50 @@ class PolicyViolation(PermissionError):
     pass
 
 
-def _check(name: str, p: dict, v) -> None:
+def _show(v: Any) -> str:
+    text = repr(v)
+    return text if len(text) <= 60 else text[:57] + "..."
+
+
+def _problems(name: str, p: dict, v: Any) -> list[str]:
+    """Every problem with one argument, each with the value received and what is accepted."""
     t = p.get("type")
-    if t == "integer" and (not isinstance(v, int) or isinstance(v, bool)):
-        raise ValueError(f"{name} must be an integer")
-    if t == "string":
-        if not isinstance(v, str):
-            raise ValueError(f"{name} must be a string")
-        if "pattern" in p and not re.fullmatch(p["pattern"], v):
-            raise ValueError(f"{name} does not match the allowed pattern")
-    if "enum" in p and v not in p["enum"]:
-        raise ValueError(f"{name} must be one of {p['enum']}")
-    if t == "array":
-        if not isinstance(v, list) or len(v) > p.get("maxItems", 50):
-            raise ValueError(f"{name} must be a list of at most {p.get('maxItems', 50)} items")
-        for i, x in enumerate(v):
-            _check(f"{name}[{i}]", p["items"], x)
     if t == "object":
-        validate_args(p, v)
+        return _object_problems(p, v, name + ".") if isinstance(v, dict) else [f"{name} must be an object, got {_show(v)}"]
+    if t == "array":
+        if not isinstance(v, list):
+            return [f"{name} must be a list, got {_show(v)}"]
+        if len(v) > p.get("maxItems", 50):
+            return [f"{name} has {len(v)} items; the maximum is {p.get('maxItems', 50)}"]
+        return [x for i, item in enumerate(v) for x in _problems(f"{name}[{i}]", p["items"], item)]
+    wrong_type = (t == "integer" and (not isinstance(v, int) or isinstance(v, bool))) or (t == "string" and not isinstance(v, str))
+    if "enum" in p:
+        if wrong_type or v not in p["enum"]:
+            near = difflib.get_close_matches(str(v), [str(x) for x in p["enum"]], n=1, cutoff=0.75)
+            return [f"{name}={_show(v)} is not allowed; use one of {p['enum']}" + (f" (did you mean {near[0]}?)" if near else "")]
+        return []
+    if wrong_type:
+        return [f"{name} must be {'an integer' if t == 'integer' else 'a string'}, got {_show(v)}"]
+    if "pattern" in p and not re.fullmatch(p["pattern"], v):
+        return [f"{name}={_show(v)} has the wrong format" + (f". Expected: {p['description']}" if "description" in p else "")]
+    return []
 
 
-def validate_args(schema: dict, args: dict) -> dict:
-    if not isinstance(args, dict):
-        raise ValueError("arguments must be an object")
+def _object_problems(schema: dict, args: dict, prefix: str = "") -> list[str]:
     props = schema.get("properties", {})
-    extra = set(args) - set(props)
-    if extra:
-        raise ValueError(f"unexpected arguments: {sorted(extra)}")
-    for k in schema.get("required", []):
-        if k not in args:
-            raise ValueError(f"missing argument: {k}")
+    out = [f"{prefix}{k} is not an argument" for k in sorted(set(args) - set(props), key=str)]
+    out += [f"{prefix}{k} is missing" for k in schema.get("required", []) if k not in args]
     for k, v in args.items():
-        _check(k, props[k], v)
+        if k in props:
+            out += _problems(prefix + k, props[k], v)
+    return out
+
+
+def validate_args(schema: dict, args: dict, example: dict | None = None) -> dict:
+    """Reject anything outside the schema, reporting all problems at once so one corrected call is enough."""
+    bad = _object_problems(schema, args) if isinstance(args, dict) else ["arguments must be an object"]
+    if bad:
+        raise ToolInputError("; ".join(bad) + ("" if example is None else f". Example of a valid call: {json.dumps(example)}"))
     return args
 
 
@@ -118,13 +132,17 @@ class ToolGateway:
             if tok.run_id != scope.run_id:
                 raise AuthError("token bound to a different run")
             if tool_name not in tok.tools or tool_name not in AGENT_POLICY.get(agent, {}).get("tools", []):
-                raise PolicyViolation(f"agent '{agent}' is not entitled to tool '{tool_name}'")
+                granted = ", ".join(t for t in AGENT_POLICY.get(agent, {}).get("tools", []) if t in tok.tools) or "none"
+                raise PolicyViolation(f"agent '{agent}' is not entitled to tool '{tool_name}'. Your tools: {granted}. Do not "
+                                      "retry; if none of these answers the question, say which data you cannot access.")
             key = (scope.run_id, agent)
             self._calls[key] = self._calls.get(key, 0) + 1
-            if self._calls[key] > AGENT_POLICY[agent].get("max_calls", self.s.max_tool_calls_per_agent):
-                raise PolicyViolation(f"tool-call budget exceeded for '{agent}'")
+            budget = AGENT_POLICY[agent].get("max_calls", self.s.max_tool_calls_per_agent)
+            if self._calls[key] > budget:
+                raise PolicyViolation(f"tool-call budget exceeded for '{agent}' ({budget} calls). Make no more calls: answer "
+                                      "from the evidence you have and say what you did not check.")
             tool = TOOLS[tool_name]
-            validate_args(tool.input_schema, args)
+            validate_args(tool.input_schema, args, tool.example_args())
             bb = {k: scope.blackboard.get(k, {}) for k in AGENT_POLICY[agent]["blackboard"]}
             ctx = ToolContext(self.s, self.store, tool.tables, bb, scope.anchor)
             if self.s.sim_tool_latency_ms:
@@ -133,6 +151,9 @@ class ToolGateway:
             out, flagged = sanitize_value(raw)
             out["_evidence"] = {"query_ids": [q["query_id"] for q in ctx.queries], "window": evidence_window(args, scope.anchor),
                                 "tables": list(tool.tables), "tool": tool_name}
+            caps = [q["row_cap_hit"] for q in ctx.queries if "row_cap_hit" in q]
+            if caps:
+                out["_evidence"]["row_cap_hit"] = max(caps)
             self.audit.write("tool_call", run_id=scope.run_id, user=scope.user, agent=agent, tool=tool_name, args=args,
                              outcome="ok", sanitized_untrusted_text=flagged, tables=list(tool.tables),
                              queries=ctx.queries,
