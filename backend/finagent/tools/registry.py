@@ -91,7 +91,7 @@ class Tool:
 
 
 RESPONSE_FORMAT = {"type": "string", "enum": ["concise", "detailed"],
-                   "description": "'concise' first; 'detailed' only if a note says rows you need were left out"}
+                   "description": "'concise' first; 'detailed' only if a note says rows or fields you need were left out"}
 
 
 def _strict_subset(schema: Any) -> Any:
@@ -118,6 +118,8 @@ DAYS = {"type": "integer", "enum": [1, 7, 14, 30, 60, 90], "description": "Look-
 WALLET = {"type": "string", "enum": ["any", "apple_pay", "google_pay", "samsung_pay", "none"],
           "description": "Filter to one wallet, 'none' for non-wallet, or 'any' for all"}
 LIMIT = {"type": "integer", "enum": [5, 10, 20], "description": "Rows per ranked list; start with 5"}
+JOINED_LIMIT = {**LIMIT, "description": "Rows to rank. Use 10 or more: the list is also compared with another agent's, and a "
+                "merchant cut off here is missed there"}
 W = "(:wallet = 'any' OR t.wallet = :wallet)"
 SINCE = "t.txn_ts >= CAST(:start AS TIMESTAMP)"
 
@@ -225,7 +227,7 @@ async def missed_fraud_breakdown(ctx: ToolContext, a: dict) -> dict:
 @tool("fraud_hotspot_merchants", "Merchants with the most confirmed fraud in the window: count, USD and the share of that fraud "
       "the model caught. Use it for card-testing or 'which merchants are hit' questions. Confirmed fraud only, so a merchant "
       "missing here may still have unconfirmed suspicious activity.",
-      {"days": DAYS, "limit": LIMIT}, tables=("transactions", "merchants"))
+      {"days": DAYS, "limit": JOINED_LIMIT}, tables=("transactions", "merchants"))
 async def fraud_hotspot_merchants(ctx: ToolContext, a: dict) -> dict:
     q = f"""SELECT m.merchant_id, m.merchant_name, m.segment, COUNT(*) AS fraud_txns, SUM((t.amount_minor / 100.0)) AS fraud_usd,
               AVG(CASE WHEN t.model_flagged THEN 1.0 ELSE 0.0 END) AS share_caught
@@ -291,7 +293,7 @@ async def chargeback_reasons(ctx: ToolContext, a: dict) -> dict:
 @tool("chargeback_merchants", "Merchants with the most disputes in the window, with dispute USD and each one's dominant reason "
       "code and its share. Use it to find a dispute spike. It ranks by count, not by rate, so large merchants rank high even "
       "when their dispute rate is normal.",
-      {"days": DAYS, "limit": LIMIT}, tables=("chargebacks", "merchants"))
+      {"days": DAYS, "limit": JOINED_LIMIT}, tables=("chargebacks", "merchants"))
 async def chargeback_merchants(ctx: ToolContext, a: dict) -> dict:
     rows = await ctx.sql("""SELECT m.merchant_id, m.merchant_name, m.segment, c.reason_code, COUNT(*) AS disputes,
               SUM((c.amount_minor / 100.0)) AS disputed_usd
@@ -314,12 +316,17 @@ async def chargeback_merchants(ctx: ToolContext, a: dict) -> dict:
 
 
 # --------------------------------------------------------------------------- data analysis agent (no table access)
+def _longest(findings: dict, tool_name: str, key: str) -> list[dict]:
+    """An agent may repeat a call with a higher limit; repeats are stored as name#2, name#3. Use the fullest list."""
+    return max((v.get(key, []) for k, v in findings.items() if k.split("#")[0] == tool_name), key=len, default=[])
+
+
 @tool("cross_signal_overlap", "Join the Fraud and Chargeback agents' findings: merchants that are both fraud "
       "hotspots and top dispute sources, and whether fraud reason codes dominate disputes. Takes no arguments. Check "
       "inputs_available in the result: false means that agent's findings are missing, not that there is no overlap.", {})
 async def cross_signal_overlap(ctx: ToolContext, a: dict) -> dict:
-    fr = ctx.blackboard.get("fraud", {}).get("fraud_hotspot_merchants", {}).get("merchants", [])
-    cb = ctx.blackboard.get("chargeback", {}).get("chargeback_merchants", {}).get("merchants", [])
+    fr = _longest(ctx.blackboard.get("fraud", {}), "fraud_hotspot_merchants", "merchants")
+    cb = _longest(ctx.blackboard.get("chargeback", {}), "chargeback_merchants", "merchants")
     reasons = ctx.blackboard.get("chargeback", {}).get("chargeback_reasons", {}).get("reasons", [])
     fids = {m["merchant_id"]: m for m in fr}
     overlap = [{"merchant_id": m["merchant_id"], "merchant_name": m["merchant_name"], "disputes": m["disputes"],

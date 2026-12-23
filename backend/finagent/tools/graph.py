@@ -16,14 +16,14 @@ from finagent.tools.registry import DAYS, LIMIT, ToolContext, _r, tool
 
 TYPES = ["sender", "card", "merchant", "issuer", "processor", "network", "sponsorbank", "incident", "networkstatusevent"]
 ETYPE = {"type": "string", "enum": TYPES, "description": "Entity type from the payments ontology"}
-EID = {"type": "string", "pattern": r"^[A-Za-z0-9_\-]{2,32}$", "description": "Entity id without the type prefix: sender S07777, "
-       "merchant M0042, card tok_..., processor PRC02, issuer ISS06, incident INC-2041, network visa"}
+EID = {"type": "string", "pattern": r"^[A-Za-z0-9_\-]{2,32}$", "description": "Entity id without the type prefix: sender S00123, "
+       "merchant M0200, card tok_..., processor PRC04, issuer ISS03, incident INC-1987, network visa"}
 CATEGORY_HUBS = ("Network", "Issuer", "SponsorBank")
 V, E = ("gold_graph_vertices", "gold_graph_edges")
 FRONTIER_CAP = 50_000
 
 
-NOT_FOUND = ("Check that entity_type matches the id. Results show entities as type:id (sender:S07777); pass the two parts "
+NOT_FOUND = ("Check that entity_type matches the id. Results show entities as type:id (sender:S00123); pass the two parts "
              "separately. If they are right, the entity has no activity in the data.")
 
 
@@ -44,7 +44,7 @@ async def _vertex(ctx: ToolContext, vid: str) -> dict | None:
       "shared_card_rings.",
       {"entity_type": ETYPE, "entity_id": EID, "hops": {"type": "integer", "enum": [1, 2],
        "description": "1 = direct connections only; 2 = also similar entities reached through shared neighbours"}, "limit": LIMIT},
-      tables=(V, E), example={"entity_type": "sender", "entity_id": "S07777", "hops": 1, "limit": 5})
+      tables=(V, E), example={"entity_type": "sender", "entity_id": "S00123", "hops": 1, "limit": 5})
 async def graph_neighbourhood(ctx: ToolContext, a: dict) -> dict:
     vid = _vid(a["entity_type"], a["entity_id"])
     v = await _vertex(ctx, vid)
@@ -85,7 +85,7 @@ async def graph_neighbourhood(ctx: ToolContext, a: dict) -> dict:
       "are never used as intermediate links; ties go to the path through the least-connected intermediates. Needs both ids. "
       "A connection is not evidence of wrongdoing.",
       {"from_type": ETYPE, "from_id": EID, "to_type": ETYPE, "to_id": EID, "max_hops": {"type": "integer", "enum": [2, 3, 4], "description": "Longest path to accept. Start with 4; more hops mean a weaker link"}},
-      tables=(V, E), example={"from_type": "sender", "from_id": "S99001", "to_type": "sender", "to_id": "S99004", "max_hops": 4})
+      tables=(V, E), example={"from_type": "sender", "from_id": "S00123", "to_type": "sender", "to_id": "S00456", "max_hops": 4})
 async def graph_path(ctx: ToolContext, a: dict) -> dict:
     s, t = _vid(a["from_type"], a["from_id"]), _vid(a["to_type"], a["to_id"])
     vs, vt = await _vertex(ctx, s), await _vertex(ctx, t)
@@ -202,7 +202,7 @@ async def shared_card_rings(ctx: ToolContext, a: dict) -> dict:
       "(96) versus the same hours one day earlier, and which top-10 clients were affected. Use it for 'what did incident X "
       "affect' or 'who was hit by the last outage'.",
       {"incident_id": {"type": "string", "pattern": r"^(INC-\d{3,6}|latest)$",
-                       "description": "Incident id such as INC-2041, or 'latest' for the most recent incident"}, "limit": LIMIT},
+                       "description": "Incident id such as INC-1987, or 'latest' for the most recent incident"}, "limit": LIMIT},
       tables=("system_incidents", "transactions", "merchants"), example={"incident_id": "latest", "limit": 5})
 async def incident_blast_radius(ctx: ToolContext, a: dict) -> dict:
     if a["incident_id"] == "latest":

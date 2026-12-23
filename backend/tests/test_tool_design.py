@@ -62,6 +62,18 @@ def test_code_only_tools_are_granted_only_to_the_monitor():
     assert not any(code_only & set(p["tools"]) for a, p in AGENT_POLICY.items() if a != "monitor")
 
 
+def test_definitions_contain_no_planted_answers():
+    """An id or date from the ground truth in a description or example would hand Claude the eval's answer."""
+    def ids(v):
+        if isinstance(v, (list, dict)):
+            return {x for y in (v.values() if isinstance(v, dict) else v) for x in ids(y)}
+        return {v} if isinstance(v, str) and re.fullmatch(r"[A-Z]+-?\d+|\d{4}-\d\d-\d\d|tok_\w+", v) else set()
+    planted = ids(tool_eval.GT)
+    assert {"2026-12-14", "PRC02", "INC-2041", "S07777"} <= planted
+    shown = json.dumps([[t.api_schema(), t.example_args()] for t in TOOLS.values()] + [a.system_prompt() for a in tool_eval.AGENTS.values()])
+    assert {x for x in planted if x in shown} == set()
+
+
 # ------------------------------------------------------------------------------------------- errors
 def test_every_malformed_call_gets_a_message_that_leads_to_a_working_call():
     rows = run(tool_eval.error_quality())
@@ -85,6 +97,22 @@ def test_denial_lists_only_the_callers_own_tools(tmp_path):
     with pytest.raises(PolicyViolation) as e:
         call("settlement", "chargeback_rate", {"days": 30}, tmp_path)
     assert "settlement_summary, settlement_exceptions" in str(e.value) and "fraud_model_performance" not in str(e.value)
+
+
+@pytest.mark.parametrize("day", ["2026-02-30", "2026-13-01", "0000-01-01", "0001-01-03"])
+def test_impossible_date_is_reported_as_fixable(tmp_path, day):
+    args = {"metric": "approval_rate", "day": day, "baseline_days": 7, "dimension": "wallet", "filters": []}
+    with pytest.raises(ToolInputError, match="not a real date") as e:
+        call("transactions", "segment_breakdown", args, tmp_path)
+    assert day in describe_error(e.value, "segment_breakdown")
+    with pytest.raises(ToolInputError, match="not a real date"):
+        call("monitor", "business_signals", {"day": day}, tmp_path)
+
+
+def test_operating_system_permission_error_is_internal():
+    msg = describe_error(PermissionError(13, "Permission denied", "/app/data/audit.jsonl"), "top_merchants")
+    assert "/app" not in msg and "failed inside the tool" in msg
+    assert "not entitled" in describe_error(PolicyViolation("not entitled"), "top_merchants")
 
 
 def test_internal_errors_do_not_reach_the_model():
@@ -127,6 +155,46 @@ def test_size_cap_holds_in_both_formats_and_is_announced():
     assert "too large" in model_view(t, {"blob": "x" * 9000}, max_chars=4000)["_notes"][0]
 
 
+def test_one_huge_row_is_shortened_inside_and_the_rest_survives():
+    big = {"senders": [f"S{i:05}" for i in range(3000)], "txns": 7, "amount_usd": 12.5}
+    result = {"rings": [big, {"senders": ["S1", "S2"], "txns": 2, "amount_usd": 3.0}], "ring_count": 2}
+    before = json.dumps(result)
+    for fmt in ("concise", "detailed"):
+        view = model_view(TOOLS["shared_card_rings"], result, fmt, max_chars=4000)
+        assert len(render(view)) <= 4000 and view["ring_count"] == 2 and view["rings"][1] == result["rings"][1]
+        assert view["rings"][0]["txns"] == 7 and view["rings"][0]["senders"][0] == "S00000"
+        assert "rings[0].senders: first" in view["_notes"][0] and "of 3000 rows" in view["_notes"][0]
+    assert json.dumps(result) == before
+    view = model_view(TOOLS["shared_card_rings"], {"blob": "x" * 9000, "ring_count": 2}, max_chars=4000)
+    assert view["ring_count"] == 2 and "blob: too large" in view["_notes"][0]
+
+
+def test_size_cap_holds_for_many_large_rows():
+    rows = [{"senders": [f"S{i:05}" for i in range(400)], "id": n} for n in range(40)]
+    view = model_view(TOOLS["shared_card_rings"], {"rings": rows}, max_chars=6000)
+    assert len(render(view)) <= 6000 and view["rings"][0]["id"] == 0
+    labels = [int(n[6:n.index("]")]) for n in view["_notes"] if n.startswith("rings[")]
+    assert all(i < len(view["rings"]) for i in labels)  # no note about a row that is not shown
+
+
+def test_dropped_fields_are_announced(tmp_path):
+    full = call("revenue", "merchant_profitability", {"days": 30, "limit": 5}, tmp_path)
+    t = TOOLS["merchant_profitability"]
+    assert "pricing_plan" not in model_view(t, full)["lowest_margin"][0]
+    assert "archetype, pricing_plan" in model_view(t, full)["_notes"][0]
+    assert "pricing_plan" in model_view(t, full, "detailed")["lowest_margin"][0] and "_notes" not in model_view(t, full, "detailed")
+
+
+def test_overlap_uses_the_fullest_list_when_a_call_was_repeated():
+    m = lambda i: {"merchant_id": f"M{i}", "merchant_name": "n", "disputes": 1, "top_reason_code": "10.4",  # noqa: E731
+                   "top_reason_share": 1.0, "fraud_txns": 3}
+    board = {"fraud": {"fraud_hotspot_merchants": {"merchants": [m(1)]}, "fraud_hotspot_merchants#2": {"merchants": [m(1), m(2)]}},
+             "chargeback": {"chargeback_merchants": {"merchants": [m(2)]}}}
+    ctx = ToolContext(tool_eval.SETTINGS, None, (), board, run(analytics.now()))
+    out = run(TOOLS["cross_signal_overlap"].fn(ctx, {}))
+    assert [x["merchant_id"] for x in out["overlap_merchants"]] == ["M2"] and out["inputs_available"] == {"fraud": True, "chargeback": True}
+
+
 def test_row_cap_is_never_silent(tmp_path):
     ctx = ToolContext(tool_eval.SETTINGS, get_store(), ("merchants",), {}, run(analytics.now()))
     rows = run(ctx.sql("SELECT merchant_id FROM {merchants}", {}, max_rows=5))
@@ -144,7 +212,7 @@ def test_empty_results_explain_themselves_and_invent_nothing(tmp_path):
     s = call("transactions", "segment_breakdown", {"metric": "approval_rate", "day": "2030-01-01", "baseline_days": 7,
                                                     "dimension": "wallet", "filters": []}, tmp_path)
     assert s["segment_txns_day"] == 0 and "latest data is from 2026-12-15" in s["note"]
-    assert "sender:S07777" in call("graph", "graph_neighbourhood", {"entity_type": "sender", "entity_id": "S00", "hops": 1,
+    assert "sender:S00123" in call("graph", "graph_neighbourhood", {"entity_type": "sender", "entity_id": "S00", "hops": 1,
                                                                     "limit": 5}, tmp_path)["note"]
     inc = call("graph", "incident_blast_radius", {"incident_id": "INC-999999", "limit": 5}, tmp_path)
     assert inc["found"] is False and "INC-2041" in inc["note"]
@@ -213,6 +281,31 @@ def test_claude_loop_shapes_context_and_keeps_full_evidence(monkeypatch, tmp_pat
     assert c["status"] == "failed" and "Your tools:" in c["content"]
     assert (res.status, res.tool_errors, res.denied_calls) == ("done", 2, 1)
     assert res.usage == {"input_tokens": 20, "output_tokens": 10}
+
+
+def test_unknown_tool_name_is_denied_and_audited(monkeypatch, tmp_path):
+    fake = _FakeClaude([[_Block(type="tool_use", id="x", name="run_sql", input={"q": "SELECT 1", "response_format": "concise"})],
+                        [_Block(type="text", text="Not available.")]])
+    monkeypatch.setattr(llm, "_client", lambda: fake)
+    gw = ToolGateway(get_store(), audit=AuditLog(tmp_path / "a.jsonl"))
+    rt = Runtime(gw, RunScope("unk", "u", {}, run(analytics.now())), Emitter("unk"), "anthropic")
+    res = run(SPECIALISTS["fraud"].run(Task("q", 30, "any"), rt))
+    assert (res.tool_errors, res.denied_calls) == (1, 1)
+    assert "Your tools:" in fake.requests[1]["messages"][-1]["content"][0]["content"]
+    log = [json.loads(x) for x in (tmp_path / "a.jsonl").read_text().splitlines()]
+    assert any("run_sql" in json.dumps(r) and "denied" in json.dumps(r) for r in log)
+
+
+@pytest.mark.parametrize("answer,fact,ok", [
+    ("Approval was 96.1% (code 91)", "96", False), ("1,096 declines", "96", False), ("code 96.", "96", True),
+    ("Decline code **96** rose", ("code 96",), True), ("INC-20411", "INC-2041", False), ("(INC-2041)", "INC-2041", True)])
+def test_eval_matches_whole_facts(answer, fact, ok):
+    assert tool_eval.states(answer, fact) is ok
+
+
+def test_eval_questions_do_not_contain_their_answers():
+    for _, _, question, _, _, facts, _ in tool_eval.TASKS:
+        assert not [f for f in facts if tool_eval.states(question, f)], question
 
 
 def test_background_job_failure_is_explained(monkeypatch, tmp_path):

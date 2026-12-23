@@ -6,7 +6,8 @@
 Offline part (deterministic, no model):
 - context: characters of tool definitions and results per specialist for its standard plan, concise vs detailed
 - facts:   planted ground-truth facts that must survive in the concise view of the tool that finds them
-- errors:  malformed calls; the message must name the argument, say what is accepted, and carry a call that works
+- errors:  malformed calls; the message itself must name the argument and say what is accepted (the appended example is
+           not counted for that), and the example must work
 - tasks:   the stand-in answers every task, which shows the tasks are answerable with the tools, NOT how well Claude does
 
 Claude part: accuracy, tool calls, repeated calls, tool errors, tokens and runtime per task, split into dev and held_out.
@@ -19,6 +20,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import time
 from collections import Counter
 from dataclasses import replace
@@ -39,8 +41,8 @@ from finagent.tools.registry import TOOLS  # noqa: E402
 GT = json.loads((ROOT / "data" / "ground_truth.json").read_text())
 AGENTS = {**SPECIALISTS, "transaction_intel": TRANSACTION_INTEL}
 
-# (split, agent, question, days, wallet, facts the answer must contain, tools a good run is likely to use)
-TASKS: list[tuple[str, str, str, int, str, list[str], set[str]]] = [
+# (split, agent, question, days, wallet, facts the answer must contain (a tuple means any one of them), tools a good run is likely to use)
+TASKS: list[tuple[str, str, str, int, str, list[str | tuple[str, ...]], set[str]]] = [
     ("dev", "transaction_intel", "Our approval rate dipped this week. Which day, what was behind it, and is there a record that "
      "confirms it?", 7, "any", [GT["processor_outage_date"], GT["outage_processor"], GT["outage_incident_id"]],
      {"metric_daily", "segment_breakdown", "incident_log"}),
@@ -54,9 +56,9 @@ TASKS: list[tuple[str, str, str, int, str, list[str], set[str]]] = [
      {"settlement_exceptions"}),
     ("dev", "network", "Is a processor misbehaving this week, and does an incident explain it?", 7, "any",
      [GT["outage_processor"], GT["outage_incident_id"]], {"processor_performance", "incident_log"}),
-    ("dev", "graph", "How is sender S99001 connected to sender S99004?", 30, "any", ["S99001", "S99004"], {"graph_path"}),
+    ("dev", "graph", "How is sender S99001 connected to sender S99004?", 30, "any", [tuple(GT["ring_cards"])], {"graph_path"}),
     ("held_out", "transactions", "Which decline code grew the most on our worst day this week?", 7, "any",
-     [GT["processor_outage_date"], "96"], {"metric_daily", "segment_breakdown"}),
+     [GT["processor_outage_date"], (f"code {GT['outage_decline_code']}", "system malfunction", "system_malfunction")], {"metric_daily", "segment_breakdown"}),
     ("held_out", "fraud", "Someone may be testing stolen cards at one of our merchants. Which merchant?", 30, "any",
      [GT["card_testing_merchant"]], {"fraud_hotspot_merchants"}),
     ("held_out", "compliance", "Is anyone keeping transfers just under the review limit?", 30, "any", [GT["structuring_sender"]],
@@ -78,9 +80,11 @@ BAD_CALLS: list[tuple[str, str, dict, str, str]] = [
                                             "dimension": "processor_id", "filters": []}, "day", "YYYY-MM-DD"),
     ("transactions", "segment_breakdown", {"metric": "approval_rate", "day": "2026-12-14", "baseline_days": 7,
                                             "dimension": "processor", "filters": []}, "dimension", "processor_id"),
-    ("transactions", "metric_daily", {"metric": "approval_rate", "days": 7, "filters": [{"dimension": "wallet"}]}, "value", "approval_rate"),
-    ("graph", "graph_neighbourhood", {"entity_type": "sender", "entity_id": "sender:S99003", "hops": 1, "limit": 5}, "entity_id", "S07777"),
-    ("graph", "incident_blast_radius", {"incident_id": "2041", "limit": 5}, "incident_id", "INC-2041"),
+    ("transactions", "metric_daily", {"metric": "approval_rate", "days": 7, "filters": [{"dimension": "wallet"}]}, "filters[0].value", "Copy it exactly"),
+    ("graph", "graph_neighbourhood", {"entity_type": "sender", "entity_id": "sender:S99003", "hops": 1, "limit": 5}, "entity_id", "S00123"),
+    ("graph", "incident_blast_radius", {"incident_id": "2041", "limit": 5}, "incident_id", "INC-1987"),
+    ("transactions", "segment_breakdown", {"metric": "approval_rate", "day": "2026-02-30", "baseline_days": 7,
+                                            "dimension": "wallet", "filters": []}, "day", "YYYY-MM-DD"),
 ]
 
 
@@ -140,12 +144,18 @@ async def error_quality() -> list[dict]:
             msg = ""
         except ValueError as e:
             msg = describe_error(e, tool)
-        works = False
-        if "Example of a valid call: " in msg:
-            await call(agent, tool, json.loads(msg.split("Example of a valid call: ")[1]))  # raises if the example is wrong
-            works = True
-        rows.append({"tool": tool, "args": args, "message": msg, "pass": names in msg and accepted in msg and works})
+        explanation, _, example = msg.partition("Example of a valid call: ")
+        if example:
+            await call(agent, tool, json.loads(example))  # raises if the example is wrong
+        rows.append({"tool": tool, "args": args, "message": msg, "pass": names in explanation and accepted in explanation})
     return rows
+
+
+def states(answer: str, fact: str | tuple[str, ...]) -> bool:
+    """The answer states the fact as a whole word or number: '96' is not found in '96.1%' or '1,096'."""
+    text = re.sub(r"[*`]", "", answer)
+    return any(re.search(rf"(?<![\w.,-]){re.escape(f)}(?![\w%-]|[.,]\d)", text, re.IGNORECASE)
+               for f in ((fact,) if isinstance(fact, str) else fact))
 
 
 async def tasks(provider: str) -> list[dict]:
@@ -153,7 +163,7 @@ async def tasks(provider: str) -> list[dict]:
     for split, agent, q, days, wallet, facts, expected in TASKS:
         res, secs = await run_task(agent, q, days, wallet, provider)
         used = Counter(json.dumps([c["tool"], c["args"]], sort_keys=True) for c in res.tool_calls)
-        missing = [f for f in facts if f.lower() not in res.summary.lower()]
+        missing = [f for f in facts if not states(res.summary, f)]
         rows.append({"split": split, "agent": agent, "question": q, "pass": res.status == "done" and not missing, "missing": missing,
                      "tool_calls": sum(used.values()), "repeated_calls": sum(n - 1 for n in used.values()),
                      "tool_errors": res.tool_errors, "expected_tools_used": round(len(expected & {c["tool"] for c in res.tool_calls}) / len(expected), 2),

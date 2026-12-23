@@ -61,6 +61,9 @@ class PolicyViolation(PermissionError):
     pass
 
 
+POLICY_ERRORS = (PolicyViolation, AuthError)  # not PermissionError: the operating system raises that too, with file paths
+
+
 def _show(v: Any) -> str:
     text = repr(v)
     return text if len(text) <= 60 else text[:57] + "..."
@@ -90,10 +93,16 @@ def _problems(name: str, p: dict, v: Any) -> list[str]:
     return []
 
 
+def _accepted(p: dict) -> str:
+    if "enum" in p:
+        return f"; use one of {p['enum']}"
+    return f". Expected: {p['description']}" if "description" in p else ""
+
+
 def _object_problems(schema: dict, args: dict, prefix: str = "") -> list[str]:
     props = schema.get("properties", {})
-    out = [f"{prefix}{k} is not an argument" for k in sorted(set(args) - set(props), key=str)]
-    out += [f"{prefix}{k} is missing" for k in schema.get("required", []) if k not in args]
+    out = [f"{prefix}{k} is not an argument; use {', '.join(props) or 'none'}" for k in sorted(set(args) - set(props), key=str)]
+    out += [f"{prefix}{k} is missing{_accepted(props[k])}" for k in schema.get("required", []) if k not in args]
     for k, v in args.items():
         if k in props:
             out += _problems(prefix + k, props[k], v)

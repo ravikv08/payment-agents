@@ -9,7 +9,7 @@ from typing import Any, Callable
 from finagent import llm
 from finagent.config import SETTINGS
 from finagent.events import Emitter
-from finagent.security.gateway import AGENT_POLICY, RunScope, ToolGateway, tables_for
+from finagent.security.gateway import AGENT_POLICY, POLICY_ERRORS, RunScope, ToolGateway, tables_for
 from finagent.security.identity import issue_token
 from finagent.tools.presentation import model_view, split_format
 from finagent.tools.registry import TOOLS
@@ -90,7 +90,7 @@ class SpecialistAgent:
                     out = await rt.gateway.invoke(token.raw, name, args, rt.scope)
                 except Exception as e:
                     res.tool_errors += 1
-                    res.denied_calls += isinstance(e, PermissionError)
+                    res.denied_calls += isinstance(e, POLICY_ERRORS)
                     raise
                 key = name if name not in res.findings else f"{name}#{sum(k.split('#')[0] == name for k in res.findings) + 1}"
                 res.findings[key] = out
@@ -101,7 +101,8 @@ class SpecialistAgent:
         async def run_tool_for_model(name: str, args: dict) -> dict:
             """Full result to the evidence trail (run_tool), shaped copy to the model's context."""
             tool_args, fmt = split_format(args)
-            return model_view(TOOLS[name], await run_tool(name, tool_args), fmt)
+            full = await run_tool(name, tool_args)  # first, so an unknown tool name is denied and audited by the gateway
+            return model_view(TOOLS[name], full, fmt)
 
         async def on_event(kind: str, data: dict) -> None:
             await em.emit(kind, node=self.name, **data)

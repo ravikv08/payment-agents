@@ -3,7 +3,18 @@ from __future__ import annotations
 
 from finagent.tools.registry import DAYS, LIMIT, ToolContext, ToolInputError, _r, tool
 
-DATE = {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$", "description": "Calendar day (UTC) as YYYY-MM-DD, e.g. 2026-12-14"}
+DATE = {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$", "description": "Calendar day (UTC) as YYYY-MM-DD, e.g. 2026-11-20"}
+
+
+def _parse(cls, name: str, value: str):
+    """The pattern accepts dates that do not exist, such as 2026-02-30; the caller can fix those."""
+    try:
+        out = cls.fromisoformat(value)
+    except ValueError:
+        out = None
+    if out is None or out.year < 2000:
+        raise ToolInputError(f"{name}={value!r} is not a real date. Use a day that exists, written YYYY-MM-DD.")
+    return out
 
 
 # --------------------------------------------------------------------------- settlement agent
@@ -92,10 +103,11 @@ DIMENSIONS = {
     "hour": "CAST(EXTRACT(HOUR FROM t.txn_ts) AS STRING)",
 }
 FILTER = {"type": "array", "maxItems": 3, "description": "Up to 3 filters that narrow to one segment, or [] for the whole book. Example: "
-          "[{\"dimension\": \"processor_id\", \"value\": \"PRC02\"}]. Copy values exactly as an earlier result shows them",
+          "[{\"dimension\": \"processor_id\", \"value\": \"PRC04\"}]",
           "items": {"type": "object", "additionalProperties": False, "required": ["dimension", "value"],
                     "properties": {"dimension": {"type": "string", "enum": list(DIMENSIONS)},
-                                   "value": {"type": "string", "pattern": r"^[A-Za-z0-9_.\-]{1,40}$"}}}}
+                                   "value": {"type": "string", "pattern": r"^[A-Za-z0-9_.\-]{1,40}$",
+                                             "description": "Copy it exactly from an earlier result"}}}}
 
 
 METRIC = {"type": "string", "enum": list(METRICS),
@@ -119,13 +131,13 @@ def _no_rows(ctx: ToolContext, a: dict) -> dict:
                          "description": "Days before `day` to compare with; normally 7"},
        "dimension": {"type": "string", "enum": list(DIMENSIONS), "description": "decline_code shows the kind of failure; "
                      "processor_id and issuer_id show where"}, "filters": FILTER},
-      tables=("transactions",), example={"metric": "approval_rate", "day": "2026-12-14", "baseline_days": 7,
-                                         "dimension": "processor_id", "filters": []})
+      tables=("transactions",), example={"metric": "approval_rate", "day": "2026-11-20", "baseline_days": 7,
+                                         "dimension": "wallet", "filters": []})
 async def segment_breakdown(ctx: ToolContext, a: dict) -> dict:
     expr, direction = METRICS[a["metric"]]
     dim = DIMENSIONS[a["dimension"]]
     from datetime import date, timedelta
-    bstart = (date.fromisoformat(a["day"]) - timedelta(days=a["baseline_days"])).isoformat()
+    bstart = (_parse(date, "day", a["day"]) - timedelta(days=a["baseline_days"])).isoformat()
     where, params = [], {"day": a["day"], "bstart": bstart}
     for i, f in enumerate(a["filters"]):
         where.append(f"{DIMENSIONS[f['dimension']]} = :f{i}")
@@ -199,11 +211,11 @@ TS = {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$", "de
       "decline-96 and decline-14 rates, flagged rate, overall and by wallet, issuer, processor, network and merchant. "
       "Used by the monitoring agent each tick.",
       {"start": TS, "end": TS}, tables=("transactions",), model_facing=False,
-      example={"start": "2026-12-14 14:00:00", "end": "2026-12-14 15:00:00"})
+      example={"start": "2026-11-20 14:00:00", "end": "2026-11-20 15:00:00"})
 async def window_kpis(ctx: ToolContext, a: dict) -> dict:
     from datetime import datetime, timedelta
 
-    s, e = datetime.fromisoformat(a["start"]), datetime.fromisoformat(a["end"])
+    s, e = _parse(datetime, "start", a["start"]), _parse(datetime, "end", a["end"])
     if not (timedelta(0) < e - s <= timedelta(hours=24)):
         raise ToolInputError("end must be after start and at most 24 hours later")
     bs = [(s - timedelta(days=k), e - timedelta(days=k)) for k in range(1, 8)]
@@ -255,11 +267,11 @@ async def window_kpis(ctx: ToolContext, a: dict) -> dict:
       "settlement share by rail, 7-day dispute counts by merchant vs the prior 4 weeks, hourly p95 auth latency by network (excluding processor "
       "system-malfunction responses) vs the prior 7 days, and fraud loss by merchant vs the prior 7 days. Used by the monitoring agent once per day.",
       {"day": DATE}, tables=("gold_settlement_daily", "gold_chargeback_daily", "gold_auth_latency_hourly", "gold_txn_hourly"),
-      model_facing=False, example={"day": "2026-12-14"})
+      model_facing=False, example={"day": "2026-11-20"})
 async def business_signals(ctx: ToolContext, a: dict) -> dict:
     from datetime import date, timedelta
 
-    d = date.fromisoformat(a["day"])
+    d = _parse(date, "day", a["day"])
     p = {"d": str(d), "d1": str(d + timedelta(days=1)), "w0": str(d - timedelta(days=6)), "b0": str(d - timedelta(days=34)),
          "l0": str(d - timedelta(days=7))}
     breaks = await ctx.sql("""SELECT s.merchant_id AS entity, SUM(s.break_minor) AS break_minor, SUM(s.break_batches) AS break_batches,
