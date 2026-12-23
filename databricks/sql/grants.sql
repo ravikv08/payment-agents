@@ -6,7 +6,7 @@
 
 USE CATALOG IDENTIFIER(:catalog);
 
--- transaction_intel: tools txn_volume_summary, top_merchants, daily_trend, decline_breakdown, metric_daily, segment_breakdown, incident_log
+-- transaction_intel: tools txn_volume_summary, top_merchants, decline_breakdown, metric_daily, segment_breakdown, incident_log
 GRANT USE CATALOG ON CATALOG IDENTIFIER(:catalog) TO `finagent-transaction-intel-sp`;
 GRANT USE SCHEMA ON SCHEMA IDENTIFIER(:catalog || '.' || :schema) TO `finagent-transaction-intel-sp`;
 GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.merchants') TO `finagent-transaction-intel-sp`;
@@ -16,7 +16,7 @@ GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.transactions') 
 -- orchestrator: tools none
 -- `finagent-orchestrator-sp`: NO table grants (works only on upstream findings or plans)
 
--- transactions: tools txn_volume_summary, top_merchants, daily_trend, decline_breakdown, metric_daily, segment_breakdown, incident_log
+-- transactions: tools txn_volume_summary, top_merchants, decline_breakdown, metric_daily, segment_breakdown, incident_log
 GRANT USE CATALOG ON CATALOG IDENTIFIER(:catalog) TO `finagent-transactions-sp`;
 GRANT USE SCHEMA ON SCHEMA IDENTIFIER(:catalog || '.' || :schema) TO `finagent-transactions-sp`;
 GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.merchants') TO `finagent-transactions-sp`;

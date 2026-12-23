@@ -18,6 +18,9 @@ neo4j-parity:
 	cd backend && $(PY) scripts/neo4j_parity.py
 docker:
 	docker compose up --build
+.PHONY: tool-eval
+tool-eval:
+	cd backend && FINAGENT_TRACING=0 $(PY) -m evals.tool_eval
 eval:
 	cd backend && $(PY) -m evals.run_eval
 eval-monitor:

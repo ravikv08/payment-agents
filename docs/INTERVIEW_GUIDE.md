@@ -14,6 +14,10 @@ args, and a sanitizer on every tool result. The dataset plants an injected merch
 **How do you know the numbers are right?** SQL computes, the model explains. Each governed metric is recomputed
 independently in pandas in the tests; every figure in an answer must appear in a tool result and carries query IDs.
 
+**How do you design a tool for an agent rather than for a developer?** Say when to use it, return little, announce what was
+left out, and make every error lead to a working call. The honest trade-off here: clearer definitions added more context
+than shorter results saved on 30-day plans. docs/TOOL_DESIGN.md has the numbers and what is still unmeasured.
+
 **Correlation vs causation?** The agent tests competing hypotheses and only calls a cause "supported" when an
 independent record corroborates it. Demo 2 shows the agent declining to overclaim.
 

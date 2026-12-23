@@ -2,6 +2,9 @@
 
 Each tool declares the tables it touches. The gateway only resolves those table names into the SQL
 template, so a tool that tried to read an undeclared table fails closed (KeyError) before it runs.
+
+Descriptions are written for the model that reads them (docs/TOOL_DESIGN.md): what the tool returns, when to use it, and
+which tool to use instead. A description may only name tools that every holder of the tool is also granted (tested).
 """
 from __future__ import annotations
 
@@ -14,6 +17,11 @@ from datetime import datetime, timedelta
 from typing import Any, Awaitable, Callable
 
 from finagent.config import Settings
+
+
+class ToolInputError(ValueError):
+    """The arguments were wrong and the caller can fix them. The message is shown to the model, so it must say what to
+    change; every other exception is reported to the model without its text (see tools/presentation.py)."""
 
 
 @dataclass
@@ -30,9 +38,12 @@ class ToolContext:
         text = template.format(**names)
         text, params = expand_list_params(text, params)
         qid = "q_" + hashlib.sha256((text + json.dumps(params, sort_keys=True, default=str)).encode()).hexdigest()[:12]
-        rows = await self.store.query(text, params, max_rows or self.settings.max_rows_per_tool)
+        cap = max_rows or self.settings.max_rows_per_tool
+        rows = await self.store.query(text, params, cap + 1)  # one extra row tells "exactly full" from "cut off"
+        cut = {"row_cap_hit": cap} if len(rows) > cap else {}
+        rows = rows[:cap]
         self.queries.append({"query_id": qid, "sql_sha256": hashlib.sha256(text.encode()).hexdigest()[:16],
-                             "params": params, "rows": len(rows)})
+                             "params": params, "rows": len(rows), **cut})
         return rows
 
     def start(self, days: int) -> str:
@@ -61,20 +72,44 @@ class Tool:
     tables: tuple[str, ...]
     fn: Callable[[ToolContext, dict], Awaitable[dict]]
     slow: bool = False  # answered with an async "running" result; see agents/base.py
+    example: dict | None = None  # a valid call, quoted in argument errors when it cannot be derived from the enums
+    concise_rows: dict[str, tuple[str, int]] = field(default_factory=dict)  # result list -> ("head" | "tail", rows kept)
+    concise_drop: tuple[str, ...] = ()  # low-signal fields left out of the concise view
+    model_facing: bool = True  # False: called by code only (monitor rules), never offered to a model
 
     def api_schema(self) -> dict:
-        return {"name": self.name, "description": self.description, "input_schema": self.input_schema, "strict": True}
+        """The definition Claude sees: the gateway schema plus response_format, minus what strict mode rejects."""
+        schema = _strict_subset(self.input_schema)
+        schema["properties"] = {**schema["properties"], "response_format": RESPONSE_FORMAT}
+        schema["required"] = [*schema["required"], "response_format"]
+        return {"name": self.name, "description": self.description, "input_schema": schema, "strict": True}
+
+    def example_args(self) -> dict:
+        if self.example is not None:
+            return self.example
+        return {k: 30 if 30 in p["enum"] else p["enum"][0] for k, p in self.input_schema["properties"].items()}
+
+
+RESPONSE_FORMAT = {"type": "string", "enum": ["concise", "detailed"],
+                   "description": "'concise' first; 'detailed' only if a note says rows or fields you need were left out"}
+
+
+def _strict_subset(schema: Any) -> Any:
+    """Strict tool use answers maxItems with a 400, so it is enforced by the gateway and stated in the description."""
+    if isinstance(schema, dict):
+        return {k: _strict_subset(v) for k, v in schema.items() if k != "maxItems"}
+    return [_strict_subset(v) for v in schema] if isinstance(schema, list) else schema
 
 
 TOOLS: dict[str, Tool] = {}
 
 
 def tool(name: str, description: str, props: dict, required: list[str] | None = None,
-         tables: tuple[str, ...] = (), slow: bool = False):
+         tables: tuple[str, ...] = (), slow: bool = False, **meta: Any):
     schema = {"type": "object", "properties": props, "required": required or list(props), "additionalProperties": False}
 
     def deco(fn):
-        TOOLS[name] = Tool(name, description, schema, tables, fn, slow)
+        TOOLS[name] = Tool(name, description, schema, tables, fn, slow, **meta)
         return fn
     return deco
 
@@ -82,7 +117,9 @@ def tool(name: str, description: str, props: dict, required: list[str] | None = 
 DAYS = {"type": "integer", "enum": [1, 7, 14, 30, 60, 90], "description": "Look-back window in days"}
 WALLET = {"type": "string", "enum": ["any", "apple_pay", "google_pay", "samsung_pay", "none"],
           "description": "Filter to one wallet, 'none' for non-wallet, or 'any' for all"}
-LIMIT = {"type": "integer", "enum": [5, 10, 20], "description": "Number of rows"}
+LIMIT = {"type": "integer", "enum": [5, 10, 20], "description": "Rows per ranked list; start with 5"}
+JOINED_LIMIT = {**LIMIT, "description": "Rows to rank. Use 10 or more: the list is also compared with another agent's, and a "
+                "merchant cut off here is missed there"}
 W = "(:wallet = 'any' OR t.wallet = :wallet)"
 SINCE = "t.txn_ts >= CAST(:start AS TIMESTAMP)"
 
@@ -92,8 +129,9 @@ def _r(x: Any, n: int = 4) -> Any:
 
 
 # --------------------------------------------------------------------------- transactions agent
-@tool("txn_volume_summary", "Totals for the window: count, approval rate, approved USD volume, average ticket, "
-      "and the same split by transaction type (push_to_card, pull_from_card, a2a_transfer, card_purchase).",
+@tool("txn_volume_summary", "Totals for the window: transaction count, approval rate, approved USD volume and average "
+      "ticket, overall and by transaction type (push_to_card, pull_from_card, a2a_transfer, card_purchase). Use it first for "
+      "'how much' or 'how are we doing' questions. It has no time series: use metric_daily to see when something changed.",
       {"days": DAYS, "wallet": WALLET}, tables=("transactions",))
 async def txn_volume_summary(ctx: ToolContext, a: dict) -> dict:
     p = {"start": ctx.start(a["days"]), "wallet": a["wallet"]}
@@ -112,7 +150,9 @@ async def txn_volume_summary(ctx: ToolContext, a: dict) -> dict:
                          "avg_ticket_usd": _r(r["avg_ticket_usd"], 2)} for r in rows]}
 
 
-@tool("top_merchants", "Top merchants by approved USD volume in the window with count and approval rate.",
+@tool("top_merchants", "Merchants ranked by approved USD volume in the window, with transaction count and approval rate. "
+      "Use it for 'who are our biggest merchants'. It ranks by size, not by problems: to find the merchants behind an "
+      "approval drop, use segment_breakdown with dimension merchant_id.",
       {"days": DAYS, "wallet": WALLET, "limit": LIMIT}, tables=("transactions", "merchants"))
 async def top_merchants(ctx: ToolContext, a: dict) -> dict:
     q = f"""SELECT m.merchant_id, m.merchant_name, m.segment, COUNT(*) AS txns,
@@ -126,22 +166,9 @@ async def top_merchants(ctx: ToolContext, a: dict) -> dict:
                                                       "approval_rate": _r(r["approval_rate"])} for r in rows]}
 
 
-@tool("daily_trend", "Per-day transaction count, approval rate and approved USD for the window.",
-      {"days": DAYS, "wallet": WALLET}, tables=("transactions",))
-async def daily_trend(ctx: ToolContext, a: dict) -> dict:
-    q = f"""SELECT CAST(t.txn_ts AS DATE) AS day, COUNT(*) AS txns,
-              AVG(CASE WHEN t.status='approved' THEN 1.0 ELSE 0.0 END) AS approval_rate,
-              SUM(CASE WHEN t.status='approved' THEN (t.amount_minor / 100.0) ELSE 0 END) AS approved_usd
-            FROM {{transactions}} t WHERE {SINCE} AND {W} GROUP BY 1 ORDER BY 1"""
-    rows = await ctx.sql(q, {"start": ctx.start(a["days"]), "wallet": a["wallet"]})
-    rows = [{**r, "approval_rate": _r(r["approval_rate"]), "approved_usd": _r(r["approved_usd"], 2)} for r in rows]
-    ns = sorted(r["txns"] for r in rows)
-    eligible = [r for r in rows if ns and r["txns"] >= ns[len(ns) // 2] / 2]  # skip thin partial days at the window edge
-    worst = min(eligible, key=lambda r: r["approval_rate"]) if eligible else None
-    return {"window_days": a["days"], "wallet": a["wallet"], "days": rows, "worst_day": worst}
-
-
-@tool("decline_breakdown", "Declines in the window by ISO decline code, with the day each code peaked.",
+@tool("decline_breakdown", "Declines in the window by ISO decline code: count, share of all declines, and the day each code "
+      "peaked. Use it for 'why are payments declined'. Code 91 points to the issuer, 96 to the processor or platform, 59 to "
+      "suspected fraud. A peak day is a lead, not a cause: follow up with segment_breakdown for that day.",
       {"days": DAYS, "wallet": WALLET}, tables=("transactions",))
 async def decline_breakdown(ctx: ToolContext, a: dict) -> dict:
     p = {"start": ctx.start(a["days"]), "wallet": a["wallet"]}
@@ -155,7 +182,7 @@ async def decline_breakdown(ctx: ToolContext, a: dict) -> dict:
     for r in await ctx.sql(q2, p, max_rows=5000):
         if r["n"] > peaks.get(r["decline_code"], {}).get("n", -1):
             peaks[r["decline_code"]] = {"day": r["day"], "n": r["n"]}
-    tot = sum(r["declines"] for r in rows) or 1
+    tot = sum(r["declines"] for r in rows)
     return {"window_days": a["days"], "wallet": a["wallet"], "total_declines": tot,
             "codes": [{**r, "share": _r(r["declines"] / tot), "peak_day": peaks.get(r["decline_code"], {}).get("day"),
                        "peak_day_count": peaks.get(r["decline_code"], {}).get("n")} for r in rows]}
@@ -163,7 +190,9 @@ async def decline_breakdown(ctx: ToolContext, a: dict) -> dict:
 
 # --------------------------------------------------------------------------- fraud agent
 @tool("fraud_model_performance", "Fraud outcomes vs. the fraud model in the window: confirmed fraud count and USD, "
-      "fraud rate in basis points of volume, model precision and recall at the production threshold, missed fraud.",
+      "fraud rate in basis points of volume, model precision and recall at the production threshold, and missed fraud. Use it "
+      "first for 'how is fraud' or 'is the model working'. It gives totals only: use missed_fraud_breakdown for where fraud "
+      "is missed and fraud_hotspot_merchants for who is hit.",
       {"days": DAYS, "wallet": WALLET}, tables=("transactions",))
 async def fraud_model_performance(ctx: ToolContext, a: dict) -> dict:
     q = f"""SELECT COUNT(*) AS txns, SUM((t.amount_minor / 100.0)) AS usd,
@@ -183,7 +212,8 @@ async def fraud_model_performance(ctx: ToolContext, a: dict) -> dict:
 
 
 @tool("missed_fraud_breakdown", "Where the model misses fraud: confirmed-fraud transactions the model did not flag, "
-      "grouped by wallet and fraud type, with average model score.", {"days": DAYS}, tables=("transactions",))
+      "grouped by wallet and fraud type, with average model score. Use it to name the biggest gap in the model. For recall by "
+      "card-token age, use deep_scan_missed_fraud.", {"days": DAYS}, tables=("transactions",))
 async def missed_fraud_breakdown(ctx: ToolContext, a: dict) -> dict:
     q = f"""SELECT t.wallet, t.fraud_type, COUNT(*) AS missed_txns, SUM((t.amount_minor / 100.0)) AS missed_usd,
               AVG(t.fraud_score) AS avg_score
@@ -194,8 +224,10 @@ async def missed_fraud_breakdown(ctx: ToolContext, a: dict) -> dict:
                                                     "avg_score": _r(r["avg_score"], 3)} for r in rows]}
 
 
-@tool("fraud_hotspot_merchants", "Merchants with the most confirmed fraud in the window (count, USD, share caught).",
-      {"days": DAYS, "limit": LIMIT}, tables=("transactions", "merchants"))
+@tool("fraud_hotspot_merchants", "Merchants with the most confirmed fraud in the window: count, USD and the share of that fraud "
+      "the model caught. Use it for card-testing or 'which merchants are hit' questions. Confirmed fraud only, so a merchant "
+      "missing here may still have unconfirmed suspicious activity.",
+      {"days": DAYS, "limit": JOINED_LIMIT}, tables=("transactions", "merchants"))
 async def fraud_hotspot_merchants(ctx: ToolContext, a: dict) -> dict:
     q = f"""SELECT m.merchant_id, m.merchant_name, m.segment, COUNT(*) AS fraud_txns, SUM((t.amount_minor / 100.0)) AS fraud_usd,
               AVG(CASE WHEN t.model_flagged THEN 1.0 ELSE 0.0 END) AS share_caught
@@ -206,8 +238,9 @@ async def fraud_hotspot_merchants(ctx: ToolContext, a: dict) -> dict:
                                                      "share_caught": _r(r["share_caught"])} for r in rows]}
 
 
-@tool("deep_scan_missed_fraud", "Slow batch scan (runs in the background; result arrives later): model recall by "
-      "wallet x token age bucket, to locate blind spots such as newly provisioned wallet tokens.",
+@tool("deep_scan_missed_fraud", "Model recall by wallet and card-token age bucket, to locate blind spots such as newly "
+      "added wallet tokens. This is a slow batch scan: it runs in the background and the result arrives later, so start it "
+      "early, continue with the other tools, and call it once per question.",
       {"days": DAYS}, tables=("transactions",), slow=True)
 async def deep_scan_missed_fraud(ctx: ToolContext, a: dict) -> dict:
     await asyncio.sleep(ctx.settings.slow_scan_seconds)  # stands in for a long-running Databricks job / scoring batch
@@ -226,7 +259,8 @@ async def deep_scan_missed_fraud(ctx: ToolContext, a: dict) -> dict:
 
 # --------------------------------------------------------------------------- chargeback agent
 @tool("chargeback_rate", "Disputes filed in the window: count, USD, rate in basis points of approved card "
-      "transactions (count based), and outcome mix (won/lost/open).", {"days": DAYS}, tables=("transactions", "chargebacks"))
+      "transactions (count based), and outcome mix (won/lost/open). Use it first for any chargeback question; use "
+      "chargeback_reasons for why and chargeback_merchants for who. Disputes lag purchases by weeks, so prefer 30 days or more.", {"days": DAYS}, tables=("transactions", "chargebacks"))
 async def chargeback_rate(ctx: ToolContext, a: dict) -> dict:
     p = {"start": ctx.start(a["days"])}
     cb = (await ctx.sql("""SELECT COUNT(*) AS disputes, SUM((c.amount_minor / 100.0)) AS disputed_usd,
@@ -242,8 +276,10 @@ async def chargeback_rate(ctx: ToolContext, a: dict) -> dict:
             "win_rate_decided": _r((cb["won"] or 0) / (decided or 1)), "open_or_representment": cb["open_"]}
 
 
-@tool("chargeback_reasons", "Disputes in the window by network reason code with category, count, USD and share.",
-      {"days": DAYS}, tables=("chargebacks",))
+@tool("chargeback_reasons", "Disputes in the window by card-network reason code, largest first: category, description, count, "
+      "USD and share. Use it for 'what drives chargebacks'. It is portfolio-wide: chargeback_merchants gives the main reason "
+      "code for each merchant.",
+      {"days": DAYS}, tables=("chargebacks",), concise_rows={"reasons": ("head", 8)})
 async def chargeback_reasons(ctx: ToolContext, a: dict) -> dict:
     rows = await ctx.sql("""SELECT c.network, c.reason_code, c.reason_category, c.reason_description,
               COUNT(*) AS disputes, SUM((c.amount_minor / 100.0)) AS disputed_usd
@@ -254,8 +290,10 @@ async def chargeback_reasons(ctx: ToolContext, a: dict) -> dict:
                                                    "share": _r(r["disputes"] / tot)} for r in rows]}
 
 
-@tool("chargeback_merchants", "Merchants with the most disputes in the window, with their dominant reason code.",
-      {"days": DAYS, "limit": LIMIT}, tables=("chargebacks", "merchants"))
+@tool("chargeback_merchants", "Merchants with the most disputes in the window, with dispute USD and each one's dominant reason "
+      "code and its share. Use it to find a dispute spike. It ranks by count, not by rate, so large merchants rank high even "
+      "when their dispute rate is normal.",
+      {"days": DAYS, "limit": JOINED_LIMIT}, tables=("chargebacks", "merchants"))
 async def chargeback_merchants(ctx: ToolContext, a: dict) -> dict:
     rows = await ctx.sql("""SELECT m.merchant_id, m.merchant_name, m.segment, c.reason_code, COUNT(*) AS disputes,
               SUM((c.amount_minor / 100.0)) AS disputed_usd
@@ -278,11 +316,17 @@ async def chargeback_merchants(ctx: ToolContext, a: dict) -> dict:
 
 
 # --------------------------------------------------------------------------- data analysis agent (no table access)
+def _longest(findings: dict, tool_name: str, key: str) -> list[dict]:
+    """An agent may repeat a call with a higher limit; repeats are stored as name#2, name#3. Use the fullest list."""
+    return max((v.get(key, []) for k, v in findings.items() if k.split("#")[0] == tool_name), key=len, default=[])
+
+
 @tool("cross_signal_overlap", "Join the Fraud and Chargeback agents' findings: merchants that are both fraud "
-      "hotspots and top dispute sources, and whether fraud reason codes dominate disputes.", {})
+      "hotspots and top dispute sources, and whether fraud reason codes dominate disputes. Takes no arguments. Check "
+      "inputs_available in the result: false means that agent's findings are missing, not that there is no overlap.", {})
 async def cross_signal_overlap(ctx: ToolContext, a: dict) -> dict:
-    fr = ctx.blackboard.get("fraud", {}).get("fraud_hotspot_merchants", {}).get("merchants", [])
-    cb = ctx.blackboard.get("chargeback", {}).get("chargeback_merchants", {}).get("merchants", [])
+    fr = _longest(ctx.blackboard.get("fraud", {}), "fraud_hotspot_merchants", "merchants")
+    cb = _longest(ctx.blackboard.get("chargeback", {}), "chargeback_merchants", "merchants")
     reasons = ctx.blackboard.get("chargeback", {}).get("chargeback_reasons", {}).get("reasons", [])
     fids = {m["merchant_id"]: m for m in fr}
     overlap = [{"merchant_id": m["merchant_id"], "merchant_name": m["merchant_name"], "disputes": m["disputes"],
@@ -297,7 +341,8 @@ async def cross_signal_overlap(ctx: ToolContext, a: dict) -> dict:
 
 
 @tool("loss_exposure", "Estimate USD exposure from the upstream findings: missed fraud plus lost disputes, and "
-      "the saving if the worst model blind spot reached the model's overall recall.", {})
+      "the saving if the worst model blind spot reached the model's overall recall. Takes no arguments. An estimate, not "
+      "booked loss; null figures mean an upstream finding is missing.", {})
 async def loss_exposure(ctx: ToolContext, a: dict) -> dict:
     perf = ctx.blackboard.get("fraud", {}).get("fraud_model_performance", {})
     scan = ctx.blackboard.get("fraud", {}).get("deep_scan_missed_fraud", {})

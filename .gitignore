@@ -8,6 +8,7 @@ backend/data/scale_*/
 backend/data/audit.jsonl
 backend/data/checkpoints.db
 backend/data/last_eval.json
+backend/data/tool_eval.json
 mlruns/
 mlflow.db
 backend/mlflow.db

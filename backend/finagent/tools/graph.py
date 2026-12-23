@@ -16,10 +16,15 @@ from finagent.tools.registry import DAYS, LIMIT, ToolContext, _r, tool
 
 TYPES = ["sender", "card", "merchant", "issuer", "processor", "network", "sponsorbank", "incident", "networkstatusevent"]
 ETYPE = {"type": "string", "enum": TYPES, "description": "Entity type from the payments ontology"}
-EID = {"type": "string", "pattern": r"^[A-Za-z0-9_\-]{2,32}$", "description": "Entity id, e.g. S07777, M0042, tok_..., PRC02, INC-2041, visa"}
+EID = {"type": "string", "pattern": r"^[A-Za-z0-9_\-]{2,32}$", "description": "Entity id without the type prefix: sender S00123, "
+       "merchant M0200, card tok_..., processor PRC04, issuer ISS03, incident INC-1987, network visa"}
 CATEGORY_HUBS = ("Network", "Issuer", "SponsorBank")
 V, E = ("gold_graph_vertices", "gold_graph_edges")
 FRONTIER_CAP = 50_000
+
+
+NOT_FOUND = ("Check that entity_type matches the id. Results show entities as type:id (sender:S00123); pass the two parts "
+             "separately. If they are right, the entity has no activity in the data.")
 
 
 def _vid(t: str, i: str) -> str:
@@ -34,14 +39,17 @@ async def _vertex(ctx: ToolContext, vid: str) -> dict | None:
 
 @tool("graph_neighbourhood", "Everything directly connected to one entity in the payments knowledge graph (cards a sender "
       "used, merchants it transacted with, a merchant's processors and sponsor bank...), summarised by relationship, plus "
-      "with hops=2 the entities most strongly linked through shared neighbours (e.g. other senders sharing its cards).",
-      {"entity_type": ETYPE, "entity_id": EID, "hops": {"type": "integer", "enum": [1, 2]}, "limit": LIMIT},
-      tables=(V, E))
+      "with hops=2 the entities most strongly linked through shared neighbours (e.g. other senders sharing its cards). Use it to "
+      "explore one known entity. For how two known entities are linked, use graph_path; to search for unknown groups, use "
+      "shared_card_rings.",
+      {"entity_type": ETYPE, "entity_id": EID, "hops": {"type": "integer", "enum": [1, 2],
+       "description": "1 = direct connections only; 2 = also similar entities reached through shared neighbours"}, "limit": LIMIT},
+      tables=(V, E), example={"entity_type": "sender", "entity_id": "S00123", "hops": 1, "limit": 5})
 async def graph_neighbourhood(ctx: ToolContext, a: dict) -> dict:
     vid = _vid(a["entity_type"], a["entity_id"])
     v = await _vertex(ctx, vid)
     if not v:
-        return {"entity": vid, "found": False}
+        return {"entity": vid, "found": False, "note": NOT_FOUND}
     one = """SELECT CASE WHEN e.src = :v THEN e.dst ELSE e.src END AS nb, e.relationship,
                CASE WHEN e.src = :v THEN 'out' ELSE 'in' END AS direction, e.txns, e.amount_minor FROM {gold_graph_edges} e
              WHERE e.src = :v OR e.dst = :v"""
@@ -74,14 +82,16 @@ async def graph_neighbourhood(ctx: ToolContext, a: dict) -> dict:
 
 @tool("graph_path", "Shortest explainable connection between two entities in the knowledge graph (up to max_hops), "
       "e.g. how a sender is linked to another sender or to an incident. Category hubs (networks, issuers, sponsor banks) "
-      "are never used as intermediate links; ties go to the path through the least-connected intermediates.",
-      {"from_type": ETYPE, "from_id": EID, "to_type": ETYPE, "to_id": EID, "max_hops": {"type": "integer", "enum": [2, 3, 4]}},
-      tables=(V, E))
+      "are never used as intermediate links; ties go to the path through the least-connected intermediates. Needs both ids. "
+      "A connection is not evidence of wrongdoing.",
+      {"from_type": ETYPE, "from_id": EID, "to_type": ETYPE, "to_id": EID, "max_hops": {"type": "integer", "enum": [2, 3, 4], "description": "Longest path to accept. Start with 4; more hops mean a weaker link"}},
+      tables=(V, E), example={"from_type": "sender", "from_id": "S00123", "to_type": "sender", "to_id": "S00456", "max_hops": 4})
 async def graph_path(ctx: ToolContext, a: dict) -> dict:
     s, t = _vid(a["from_type"], a["from_id"]), _vid(a["to_type"], a["to_id"])
     vs, vt = await _vertex(ctx, s), await _vertex(ctx, t)
     if not vs or not vt:
-        return {"from": s, "to": t, "found": False, "reason": "entity not in graph: " + ", ".join(x for x, y in ((s, vs), (t, vt)) if not y)}
+        return {"from": s, "to": t, "found": False, "reason": "entity not in graph: " + ", ".join(x for x, y in ((s, vs), (t, vt)) if not y),
+                "note": NOT_FOUND}
     if s == t:
         return {"from": s, "to": t, "found": True, "hops": 0, "path": [vs]}
     parent: dict[str, tuple[str, str]] = {}  # vertex -> (parent, relationship)
@@ -137,9 +147,10 @@ async def graph_path(ctx: ToolContext, a: dict) -> dict:
 @tool("shared_card_rings", "Groups of senders linked by reusing the same card tokens in the window (possible mule or "
       "collusion ring): senders are linked when they share at least min_shared_cards cards, and linked groups with at "
       "least min_senders senders are returned with their cards, merchants, volume and how the fraud model scored them. "
-      "A pattern to review, not a fraud determination.",
-      {"days": DAYS, "min_senders": {"type": "integer", "enum": [3, 4, 5]},
-       "min_shared_cards": {"type": "integer", "enum": [2, 3]}}, tables=("transactions",))
+      "Use it when nobody has named an entity yet. A pattern to review, not a fraud determination.",
+      {"days": DAYS, "min_senders": {"type": "integer", "enum": [3, 4, 5], "description": "Smallest group to return. Start with 3"},
+       "min_shared_cards": {"type": "integer", "enum": [2, 3],
+                            "description": "Cards two senders must share to count as linked. Start with 2; 3 is stricter"}}, tables=("transactions",))
 async def shared_card_rings(ctx: ToolContext, a: dict) -> dict:
     p = {"start": ctx.start(a["days"]), "k": a["min_shared_cards"]}
     pairs = await ctx.sql("""WITH sc AS (SELECT DISTINCT t.sender_id, t.card_token FROM {transactions} t
@@ -188,10 +199,11 @@ async def shared_card_rings(ctx: ToolContext, a: dict) -> dict:
 
 @tool("incident_blast_radius", "What an operational incident touched: the processor it was recorded on, the merchants, "
       "senders and transactions routed through that processor during the incident, how many failed with system error "
-      "(96) versus the same hours one day earlier, and which top-10 clients were affected. Use 'latest' for the most "
-      "recent incident.",
-      {"incident_id": {"type": "string", "pattern": r"^(INC-\d{3,6}|latest)$"}, "limit": LIMIT},
-      tables=("system_incidents", "transactions", "merchants"))
+      "(96) versus the same hours one day earlier, and which top-10 clients were affected. Use it for 'what did incident X "
+      "affect' or 'who was hit by the last outage'.",
+      {"incident_id": {"type": "string", "pattern": r"^(INC-\d{3,6}|latest)$",
+                       "description": "Incident id such as INC-1987, or 'latest' for the most recent incident"}, "limit": LIMIT},
+      tables=("system_incidents", "transactions", "merchants"), example={"incident_id": "latest", "limit": 5})
 async def incident_blast_radius(ctx: ToolContext, a: dict) -> dict:
     if a["incident_id"] == "latest":
         inc = await ctx.sql("SELECT * FROM {system_incidents} WHERE start_ts <= CAST(:anchor AS TIMESTAMP) ORDER BY start_ts DESC LIMIT 1",
@@ -199,7 +211,9 @@ async def incident_blast_radius(ctx: ToolContext, a: dict) -> dict:
     else:
         inc = await ctx.sql("SELECT * FROM {system_incidents} WHERE incident_id = :i", {"i": a["incident_id"]})
     if not inc:
-        return {"incident_id": a["incident_id"], "found": False}
+        known = await ctx.sql("SELECT incident_id FROM {system_incidents} ORDER BY start_ts DESC LIMIT 5", {})
+        return {"incident_id": a["incident_id"], "found": False,
+                "note": "No such incident. Most recent: " + ", ".join(r["incident_id"] for r in known)}
     i = inc[0]
     lo, hi = _ts(i["start_ts"]), _ts(i["end_ts"])
     f = lambda d: d.strftime("%Y-%m-%d %H:%M:%S")  # noqa: E731

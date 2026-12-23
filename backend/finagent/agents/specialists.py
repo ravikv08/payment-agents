@@ -14,15 +14,8 @@ def _w(t: Task) -> str:
 
 
 # ----------------------------------------------------------------------------- Transactions
-def _tx_plan(t: Task):
-    return [("txn_volume_summary", {"days": t.days, "wallet": t.wallet}),
-            ("top_merchants", {"days": t.days, "wallet": t.wallet, "limit": 5}),
-            ("decline_breakdown", {"days": t.days, "wallet": t.wallet}),
-            ("daily_trend", {"days": t.days, "wallet": t.wallet})]
-
-
 def _tx_narrate(t: Task, f: dict) -> str:
-    v, tm, d, tr = (f.get(k, {}) for k in ("txn_volume_summary", "top_merchants", "decline_breakdown", "daily_trend"))
+    v, tm, d = (f.get(k, {}) for k in ("txn_volume_summary", "top_merchants", "decline_breakdown"))
     lines = []
     if v:
         lines.append(f"- {v['total_txns']:,} transactions ({_w(t)}, last {t.days}d), approval rate {pct(v['approval_rate'])}, "
@@ -42,18 +35,8 @@ def _tx_narrate(t: Task, f: dict) -> str:
         if c91 and c91 is not c:
             lines.append(f"- Issuer-unavailable (91) declines: {c91['declines']:,}, peak {c91['peak_day']} "
                          f"({c91['peak_day_count']:,}) - check token service / issuer connectivity.")
-    if tr.get("worst_day"):
-        w = tr["worst_day"]
-        lines.append(f"- Worst day: {w['day']} at {pct(w['approval_rate'])} approval.")
     lines.append("Caveat: synthetic dataset; approval rate counts reversals as non-approved.")
     return "\n".join(lines)
-
-
-TRANSACTIONS = SpecialistAgent(
-    "transactions", "Transactions Agent",
-    "Mission: volume, approval rate, product mix (push-to-card, pull, A2A, issued-card purchases), top merchants, "
-    "declines and daily trend. Use decline codes to separate issuer/network incidents from risk declines (59).",
-    _tx_plan, _tx_narrate)
 
 
 # ----------------------------------------------------------------------------- Fraud
