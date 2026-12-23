@@ -30,6 +30,10 @@ Code: `backend/finagent/tools/`. Eval: `python -m evals.tool_eval`. Tests: `back
   Claude. The limit is now stated in the description and enforced by the gateway.
 - **Empty is not zero.** An empty window used to report 1 decline, 1 screening or 1 transaction (a divide-by-zero guard that
   leaked into the result). It now reports 0, and drill-down and graph tools say what to check.
+- **No planted answers in definitions.** Examples use ids and dates that are not in `ground_truth.json`, so Claude cannot
+  score on the eval by repeating an example. A test enforces it.
+- **Lists that another agent joins ask for 10 rows or more.** `cross_signal_overlap` compares the fraud and chargeback
+  merchant lists; with 5 rows each it finds 3 shared merchants on the 30-day data, with 10 it finds 4.
 - **Unchanged:** agent permissions, read-only access, typed arguments, call budgets, sanitizing and audit. Removing
   `daily_trend` changes no table grant.
 
@@ -37,11 +41,11 @@ Code: `backend/finagent/tools/`. Eval: `python -m evals.tool_eval`. Tests: `back
 
 | Check | Before | After |
 |---|---|---|
-| Malformed calls whose error names the argument and an accepted value (11 cases) | 4 / 11 | 11 / 11, each with an example that works when sent |
-| Tool results in context, standard 30-day plan, 9 agents | 42,335 characters | 34,393 (19% less) |
+| Malformed calls whose error names the argument and an accepted value (12 cases; the appended example does not count) | 4 / 12 | 12 / 12, each with an example that works when sent |
+| Tool results in context, standard 30-day plan, 9 agents | 42,335 characters | 34,501 (19% less) |
 | 90-day approval trend | 4,839 (`metric_daily`), 8,276 (`daily_trend`) | 1,338 concise, 6,561 detailed |
-| Tool definitions, 9 agents | 21,691 characters | 34,219 (58% more) |
-| Definitions plus results, 9 agents | 64,026 characters | 68,612 (7% more) |
+| Tool definitions, 9 agents | 21,691 characters | 34,729 (60% more) |
+| Definitions plus results, 9 agents | 64,026 characters | 69,230 (8% more) |
 | Planted facts still present in the concise view | n/a | 15 / 15 |
 
 **Total context went up slightly on short plans.** Clearer definitions cost more than shorter results save at 30 days;
