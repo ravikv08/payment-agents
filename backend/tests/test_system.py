@@ -203,3 +203,57 @@ def test_in_list_params_are_expanded_and_still_bound():
     assert text == "WHERE id IN (NULL)" and params == {}
     src = open("finagent/tools/graph.py").read()
     assert "unnest" not in src
+
+
+def test_databricks_store_retries_an_expired_pooled_session_once_and_fails_fast_on_sql_errors():
+    """A pooled session that died while idle is replaced once; SQL errors are never retried."""
+    import pytest
+
+    pytest.importorskip("databricks.sql")
+    from databricks.sql.exc import RequestError, ServerOperationError
+
+    from finagent.data.store import DatabricksSQLStore
+
+    class Cur:
+        def __init__(self, err):
+            self.err, self.description = err, [("n",)]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, *a):
+            if self.err:
+                raise self.err
+
+        def fetchmany(self, n):
+            return [(1,)]
+
+    class Conn:
+        def __init__(self, err=None):
+            self.err, self.closed = err, False
+
+        def cursor(self):
+            return Cur(self.err)
+
+        def close(self):
+            self.closed = True
+
+    import queue
+
+    st = DatabricksSQLStore.__new__(DatabricksSQLStore)
+    st._pool = queue.LifoQueue(maxsize=2)
+    stale = Conn(RequestError("session expired"))
+    st._pool.put(stale)
+    made = []
+    st._connect = lambda: made.append(Conn()) or made[-1]
+    assert st._run("SELECT 1", {}, 10) == [{"n": 1}] and stale.closed and len(made) == 1
+
+    st._pool = queue.LifoQueue(maxsize=2)
+    st._pool.put(Conn(ServerOperationError("TABLE_OR_VIEW_NOT_FOUND")))
+    made.clear()
+    with pytest.raises(ServerOperationError):
+        st._run("SELECT 1", {}, 10)
+    assert made == []

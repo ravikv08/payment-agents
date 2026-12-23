@@ -91,9 +91,9 @@ class DatabricksSQLStore:
 
     def _borrow(self):
         try:
-            return self._pool.get_nowait()
+            return self._pool.get_nowait(), True
         except Exception:  # noqa: BLE001 - empty pool
-            return self._connect()
+            return self._connect(), False
 
     def _give_back(self, conn) -> None:
         try:
@@ -101,8 +101,14 @@ class DatabricksSQLStore:
         except Exception:  # noqa: BLE001 - pool full
             conn.close()
 
+    @staticmethod
+    def _transient(e: Exception) -> bool:
+        from databricks.sql.exc import OperationalError, RequestError, ServerOperationError
+
+        return isinstance(e, (RequestError, OperationalError)) and not isinstance(e, ServerOperationError)
+
     def _run(self, sql: str, params: dict[str, Any], max_rows: int) -> list[dict[str, Any]]:
-        conn = self._borrow()
+        conn, pooled = self._borrow()
         try:
             with conn.cursor() as cur:
                 cur.execute(sql, params)
@@ -113,11 +119,26 @@ class DatabricksSQLStore:
                 conn.close()
             except Exception:  # noqa: BLE001
                 pass
-            from databricks.sql.exc import OperationalError, RequestError, ServerOperationError
-
-            if isinstance(e, (RequestError, OperationalError)) and not isinstance(e, ServerOperationError):
+            if pooled and self._transient(e):
+                return self._run_fresh(sql, params, max_rows)  # idle pooled session expired: one fresh retry
+            if self._transient(e):
                 raise ConnectionError(str(e)) from e  # network / session failure: the durable task layer retries
             raise  # SQL, permission or analysis errors are not transient: fail fast
+        self._give_back(conn)
+        return rows
+
+    def _run_fresh(self, sql: str, params: dict[str, Any], max_rows: int) -> list[dict[str, Any]]:
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                cols = [d[0] for d in cur.description]
+                rows = [{c: _plain(v) for c, v in zip(cols, r)} for r in cur.fetchmany(max_rows)]
+        except Exception as e:
+            conn.close()
+            if self._transient(e):
+                raise ConnectionError(str(e)) from e
+            raise
         self._give_back(conn)
         return rows
 
