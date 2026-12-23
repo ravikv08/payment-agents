@@ -68,22 +68,79 @@ class LocalDuckDBStore:
 
 
 class DatabricksSQLStore:
-    """Unity Catalog via SQL warehouse. Uses native named parameters (:name)."""
+    """Unity Catalog via SQL warehouse. Uses native named parameters (:name).
 
-    def __init__(self, s: Settings):
+    Auth comes from the Databricks SDK unified config (app service principal on Databricks Apps; OAuth or a PAT
+    in DATABRICKS_TOKEN elsewhere). Connections are pooled because opening one costs ~1 s of the latency budget.
+    Cloud fetch is off: agent tools return at most max_rows_per_tool rows, so results come back inline and the
+    client never needs direct access to the workspace's storage bucket.
+    """
+
+    def __init__(self, s: Settings, pool_size: int = 8):
+        import queue
+
         from databricks import sql as dbsql  # databricks-sql-connector
         from databricks.sdk.core import Config
 
-        cfg = Config()  # picks up DATABRICKS_HOST + OAuth / app service principal automatically
+        cfg = Config()
         self._connect = lambda: dbsql.connect(
             server_hostname=cfg.host.replace("https://", ""), http_path=s.databricks_http_path,
-            credentials_provider=lambda: cfg.authenticate)
+            credentials_provider=lambda: cfg.authenticate, use_cloud_fetch=False,
+            user_agent_entry="finagent-poc")
+        self._pool: "queue.LifoQueue" = queue.LifoQueue(maxsize=pool_size)
+
+    def _borrow(self):
+        try:
+            return self._pool.get_nowait(), True
+        except Exception:  # noqa: BLE001 - empty pool
+            return self._connect(), False
+
+    def _give_back(self, conn) -> None:
+        try:
+            self._pool.put_nowait(conn)
+        except Exception:  # noqa: BLE001 - pool full
+            conn.close()
+
+    @staticmethod
+    def _transient(e: Exception) -> bool:
+        from databricks.sql.exc import OperationalError, RequestError, ServerOperationError
+
+        return isinstance(e, (RequestError, OperationalError)) and not isinstance(e, ServerOperationError)
 
     def _run(self, sql: str, params: dict[str, Any], max_rows: int) -> list[dict[str, Any]]:
-        with self._connect() as conn, conn.cursor() as cur:
-            cur.execute(sql, params)
-            cols = [d[0] for d in cur.description]
-            return [{c: _plain(v) for c, v in zip(cols, r)} for r in cur.fetchmany(max_rows)]
+        conn, pooled = self._borrow()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                cols = [d[0] for d in cur.description]
+                rows = [{c: _plain(v) for c, v in zip(cols, r)} for r in cur.fetchmany(max_rows)]
+        except Exception as e:
+            try:
+                conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+            if pooled and self._transient(e):
+                return self._run_fresh(sql, params, max_rows)  # idle pooled session expired: one fresh retry
+            if self._transient(e):
+                raise ConnectionError(str(e)) from e  # network / session failure: the durable task layer retries
+            raise  # SQL, permission or analysis errors are not transient: fail fast
+        self._give_back(conn)
+        return rows
+
+    def _run_fresh(self, sql: str, params: dict[str, Any], max_rows: int) -> list[dict[str, Any]]:
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                cols = [d[0] for d in cur.description]
+                rows = [{c: _plain(v) for c, v in zip(cols, r)} for r in cur.fetchmany(max_rows)]
+        except Exception as e:
+            conn.close()
+            if self._transient(e):
+                raise ConnectionError(str(e)) from e
+            raise
+        self._give_back(conn)
+        return rows
 
     async def query(self, sql: str, params: dict[str, Any], max_rows: int) -> list[dict[str, Any]]:
         if _WRITE.search(sql):
@@ -115,7 +172,8 @@ class UCAuditSink:
         while True:
             rec = self._q.get()
             try:
-                with self._store._connect() as conn, conn.cursor() as cur:
+                conn = self._store._connect()
+                with conn, conn.cursor() as cur:
                     cur.execute(f"INSERT INTO {self._table} (ts, event, run_id, agent, payload, prev, hash) "
                                 "VALUES (:ts, :event, :run_id, :agent, :payload, :prev, :hash)",
                                 {"ts": rec["ts"], "event": rec["event"], "run_id": rec.get("run_id"),

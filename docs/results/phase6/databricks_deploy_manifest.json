@@ -1,0 +1,387 @@
+{
+  "run": "20261217T050533Z",
+  "catalog": "workspace",
+  "schema": "finagent",
+  "tables": [
+    {
+      "table": "agent_findings",
+      "layer": "silver",
+      "local_rows": 0,
+      "uc_rows": 0,
+      "match": true
+    },
+    {
+      "table": "agent_runs",
+      "layer": "silver",
+      "local_rows": 0,
+      "uc_rows": 0,
+      "match": true
+    },
+    {
+      "table": "anomaly_labels",
+      "layer": "silver",
+      "local_rows": 14,
+      "uc_rows": 14,
+      "match": true
+    },
+    {
+      "table": "authorization_events",
+      "layer": "silver",
+      "local_rows": 185584,
+      "uc_rows": 185584,
+      "match": true
+    },
+    {
+      "table": "bronze_anomaly_labels",
+      "layer": "bronze",
+      "local_rows": 14,
+      "uc_rows": 14,
+      "match": true
+    },
+    {
+      "table": "bronze_authorization_events",
+      "layer": "bronze",
+      "local_rows": 186512,
+      "uc_rows": 186512,
+      "match": true
+    },
+    {
+      "table": "bronze_business_targets",
+      "layer": "bronze",
+      "local_rows": 10,
+      "uc_rows": 10,
+      "match": true
+    },
+    {
+      "table": "bronze_cards",
+      "layer": "bronze",
+      "local_rows": 25000,
+      "uc_rows": 25000,
+      "match": true
+    },
+    {
+      "table": "bronze_chargebacks",
+      "layer": "bronze",
+      "local_rows": 295,
+      "uc_rows": 295,
+      "match": true
+    },
+    {
+      "table": "bronze_compliance_screenings",
+      "layer": "bronze",
+      "local_rows": 62886,
+      "uc_rows": 62886,
+      "match": true
+    },
+    {
+      "table": "bronze_dispute_events",
+      "layer": "bronze",
+      "local_rows": 542,
+      "uc_rows": 542,
+      "match": true
+    },
+    {
+      "table": "bronze_fraud_alerts",
+      "layer": "bronze",
+      "local_rows": 1088,
+      "uc_rows": 1088,
+      "match": true
+    },
+    {
+      "table": "bronze_fraud_events",
+      "layer": "bronze",
+      "local_rows": 877,
+      "uc_rows": 877,
+      "match": true
+    },
+    {
+      "table": "bronze_merchants",
+      "layer": "bronze",
+      "local_rows": 500,
+      "uc_rows": 500,
+      "match": true
+    },
+    {
+      "table": "bronze_network_status_events",
+      "layer": "bronze",
+      "local_rows": 3,
+      "uc_rows": 3,
+      "match": true
+    },
+    {
+      "table": "bronze_networks",
+      "layer": "bronze",
+      "local_rows": 5,
+      "uc_rows": 5,
+      "match": true
+    },
+    {
+      "table": "bronze_processing_fees",
+      "layer": "bronze",
+      "local_rows": 94731,
+      "uc_rows": 94731,
+      "match": true
+    },
+    {
+      "table": "bronze_processors",
+      "layer": "bronze",
+      "local_rows": 5,
+      "uc_rows": 5,
+      "match": true
+    },
+    {
+      "table": "bronze_reconciliation_records",
+      "layer": "bronze",
+      "local_rows": 46389,
+      "uc_rows": 46389,
+      "match": true
+    },
+    {
+      "table": "bronze_refunds",
+      "layer": "bronze",
+      "local_rows": 561,
+      "uc_rows": 561,
+      "match": true
+    },
+    {
+      "table": "bronze_settlements",
+      "layer": "bronze",
+      "local_rows": 46389,
+      "uc_rows": 46389,
+      "match": true
+    },
+    {
+      "table": "bronze_sponsor_banks",
+      "layer": "bronze",
+      "local_rows": 3,
+      "uc_rows": 3,
+      "match": true
+    },
+    {
+      "table": "bronze_system_incidents",
+      "layer": "bronze",
+      "local_rows": 3,
+      "uc_rows": 3,
+      "match": true
+    },
+    {
+      "table": "bronze_transactions",
+      "layer": "bronze",
+      "local_rows": 100000,
+      "uc_rows": 100000,
+      "match": true
+    },
+    {
+      "table": "business_targets",
+      "layer": "silver",
+      "local_rows": 10,
+      "uc_rows": 10,
+      "match": true
+    },
+    {
+      "table": "cards",
+      "layer": "silver",
+      "local_rows": 25000,
+      "uc_rows": 25000,
+      "match": true
+    },
+    {
+      "table": "chargebacks",
+      "layer": "silver",
+      "local_rows": 295,
+      "uc_rows": 295,
+      "match": true
+    },
+    {
+      "table": "compliance_screenings",
+      "layer": "silver",
+      "local_rows": 62886,
+      "uc_rows": 62886,
+      "match": true
+    },
+    {
+      "table": "dispute_events",
+      "layer": "silver",
+      "local_rows": 542,
+      "uc_rows": 542,
+      "match": true
+    },
+    {
+      "table": "dq_results",
+      "layer": "silver",
+      "local_rows": 15,
+      "uc_rows": 15,
+      "match": true
+    },
+    {
+      "table": "evaluation_results",
+      "layer": "silver",
+      "local_rows": 0,
+      "uc_rows": 0,
+      "match": true
+    },
+    {
+      "table": "fraud_alerts",
+      "layer": "silver",
+      "local_rows": 1088,
+      "uc_rows": 1088,
+      "match": true
+    },
+    {
+      "table": "fraud_events",
+      "layer": "silver",
+      "local_rows": 877,
+      "uc_rows": 877,
+      "match": true
+    },
+    {
+      "table": "gold_auth_latency_hourly",
+      "layer": "gold",
+      "local_rows": 22795,
+      "uc_rows": 22795,
+      "match": true
+    },
+    {
+      "table": "gold_chargeback_daily",
+      "layer": "gold",
+      "local_rows": 295,
+      "uc_rows": 295,
+      "match": true
+    },
+    {
+      "table": "gold_daily_kpis",
+      "layer": "gold",
+      "local_rows": 16342,
+      "uc_rows": 16342,
+      "match": true
+    },
+    {
+      "table": "gold_graph_edges",
+      "layer": "gold (knowledge graph)",
+      "local_rows": 244272,
+      "uc_rows": 244272,
+      "match": true
+    },
+    {
+      "table": "gold_graph_vertices",
+      "layer": "gold (knowledge graph)",
+      "local_rows": 45402,
+      "uc_rows": 45402,
+      "match": true
+    },
+    {
+      "table": "gold_merchant_daily",
+      "layer": "gold",
+      "local_rows": 30500,
+      "uc_rows": 30500,
+      "match": true
+    },
+    {
+      "table": "gold_sender_transfers",
+      "layer": "gold",
+      "local_rows": 61768,
+      "uc_rows": 61768,
+      "match": true
+    },
+    {
+      "table": "gold_settlement_daily",
+      "layer": "gold",
+      "local_rows": 46389,
+      "uc_rows": 46389,
+      "match": true
+    },
+    {
+      "table": "gold_settlement_recon",
+      "layer": "gold",
+      "local_rows": 46389,
+      "uc_rows": 46389,
+      "match": true
+    },
+    {
+      "table": "gold_txn_hourly",
+      "layer": "gold",
+      "local_rows": 99150,
+      "uc_rows": 99150,
+      "match": true
+    },
+    {
+      "table": "merchants",
+      "layer": "silver",
+      "local_rows": 500,
+      "uc_rows": 500,
+      "match": true
+    },
+    {
+      "table": "network_status_events",
+      "layer": "silver",
+      "local_rows": 3,
+      "uc_rows": 3,
+      "match": true
+    },
+    {
+      "table": "networks",
+      "layer": "silver",
+      "local_rows": 5,
+      "uc_rows": 5,
+      "match": true
+    },
+    {
+      "table": "processing_fees",
+      "layer": "silver",
+      "local_rows": 94731,
+      "uc_rows": 94731,
+      "match": true
+    },
+    {
+      "table": "processors",
+      "layer": "silver",
+      "local_rows": 5,
+      "uc_rows": 5,
+      "match": true
+    },
+    {
+      "table": "reconciliation_records",
+      "layer": "silver",
+      "local_rows": 46389,
+      "uc_rows": 46389,
+      "match": true
+    },
+    {
+      "table": "refunds",
+      "layer": "silver",
+      "local_rows": 561,
+      "uc_rows": 561,
+      "match": true
+    },
+    {
+      "table": "settlements",
+      "layer": "silver",
+      "local_rows": 46389,
+      "uc_rows": 46389,
+      "match": true
+    },
+    {
+      "table": "sponsor_banks",
+      "layer": "silver",
+      "local_rows": 3,
+      "uc_rows": 3,
+      "match": true
+    },
+    {
+      "table": "system_incidents",
+      "layer": "silver",
+      "local_rows": 3,
+      "uc_rows": 3,
+      "match": true
+    },
+    {
+      "table": "transactions",
+      "layer": "silver",
+      "local_rows": 100000,
+      "uc_rows": 100000,
+      "match": true
+    }
+  ],
+  "seconds": 278.8,
+  "all_match": true
+}

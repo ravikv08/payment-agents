@@ -1,4 +1,5 @@
-# FinAgent Intelligence: one image, local mode (DuckDB + deterministic stand-in agents, synthetic data only).
+# FinAgent Intelligence: one image. Local mode by default (DuckDB + deterministic stand-in agents, synthetic data only);
+# set FINAGENT_DATA_BACKEND=databricks and the DATABRICKS_* variables in .env to query Unity Catalog instead.
 # Stage 1 builds the Next.js static UI; stage 2 runs FastAPI, which serves the UI at "/".
 FROM node:22-slim AS ui
 WORKDIR /src/frontend
@@ -16,7 +17,7 @@ WORKDIR /app/backend
 COPY backend/pyproject.toml ./
 RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -f /run/secrets/extra_ca ]; then export PIP_CERT=/run/secrets/extra_ca; fi; \
-    python -c "import tomllib;print(chr(10).join(tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']))" > /tmp/req.txt \
+    python -c "import tomllib;p=tomllib.load(open('pyproject.toml','rb'))['project'];print(chr(10).join(p['dependencies']+p['optional-dependencies']['databricks']))" > /tmp/req.txt \
  && pip install --no-cache-dir -r /tmp/req.txt
 COPY backend/ ./
 COPY --from=ui /src/frontend/out /app/frontend/out
