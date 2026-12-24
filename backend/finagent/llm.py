@@ -34,7 +34,7 @@ ToolRunner = Callable[[str, dict], Awaitable[dict]]
 OnEvent = Callable[[str, dict], Awaitable[None]]
 
 
-# USD per million tokens (input, output), first-party list prices read 2026-12-23. No request here uses prompt caching.
+# USD per million tokens (input, output), first-party list prices as of 2026-12-10; check before relying on them. No request here uses prompt caching.
 PRICES = {"claude-opus-5-6": (4.0, 20.0), "claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-6": (2.0, 10.0),
           "claude-sonnet-5-5": (2.0, 10.0), "claude-opus-5": (5.0, 25.0), "claude-opus-4-8": (5.0, 25.0), "claude-sonnet-5": (2.0, 10.0)}
 
