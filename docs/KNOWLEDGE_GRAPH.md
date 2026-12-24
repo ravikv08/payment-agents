@@ -19,7 +19,8 @@ gold_graph_vertices / gold_graph_edges   (generated SQL; DuckDB now, Delta later
 - **Ontology** (`backend/finagent/ontology/payments.yaml`): Sender, Card, Issuer, Merchant, Processor, Network,
   SponsorBank, Incident, NetworkStatusEvent. Relationships: USES_CARD, TRANSACTS_WITH, ISSUED_BY, ON_NETWORK,
   SPONSORED_BY, ROUTED_VIA, AFFECTED, DEGRADED. Table-first like NVIDIA Auto-Ontology, but short and human-reviewed:
-  the identity-compliance POC measured a curated glossary beating a large generated ontology for text-to-SQL.
+  the identity-compliance POC measured a curated glossary beating a large generated ontology for text-to-SQL. The same
+  comparison on this data is in docs/ONTOLOGY_COMPARISON.md.
 - **GenAI grounding**: the planner prompt includes `prompt_block()` (about 1.8k characters, roughly 0.5k tokens).
   The planner may also decline (`out_of_scope`) instead of guessing.
 - **Path rules**: networks, issuers and sponsor banks are category hubs and are never used as links (two cards being

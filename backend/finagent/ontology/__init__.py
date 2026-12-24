@@ -120,3 +120,13 @@ def prompt_block() -> str:
     lines.append("Relationships: " + "; ".join(f"{r['from']} -{r['name']}-> {r['to']}" for r in RELATIONSHIPS) + ".")
     lines.append("Graph questions: " + "; ".join(f"{q['intent']} ({q['tool']})" for q in ONTOLOGY["questions"]) + ".")
     return "\n".join(lines)
+
+
+def planner_block(mode: str) -> str:
+    """Ontology text for the planner: the curated one, or NVIDIA's generated one. The graph is always the curated one."""
+    if mode == "curated":
+        return prompt_block()
+    if mode == "nvidia":
+        from finagent.ontology import nvidia
+        return nvidia.prompt_block("terms")
+    raise ValueError(f"FINAGENT_ONTOLOGY must be curated or nvidia, not {mode!r}")

@@ -28,6 +28,7 @@ class Settings:
 
     # ---- model plane ------------------------------------------------------
     llm_provider: str = field(default_factory=lambda: _env("FINAGENT_LLM", "auto"))  # auto | anthropic | standin
+    ontology: str = field(default_factory=lambda: _env("FINAGENT_ONTOLOGY", "curated"))  # curated | nvidia (planner context only)
     orchestrator_model: str = field(default_factory=lambda: _env("FINAGENT_ORCHESTRATOR_MODEL", "claude-opus-5-5"))
     worker_model: str = field(default_factory=lambda: _env("FINAGENT_WORKER_MODEL", "claude-opus-5-5"))
     judge_model: str = field(default_factory=lambda: _env("FINAGENT_JUDGE_MODEL", "claude-opus-5-5"))

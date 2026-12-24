@@ -79,7 +79,7 @@ async def classic() -> FileResponse:
 @app.get("/api/health")
 async def health() -> dict:
     return {"ok": True, "llm": SETTINGS.resolved_llm, "data_backend": SETTINGS.data_backend,
-            "agent_identity": SETTINGS.agent_identity, "tracing": await asyncio.to_thread(tracing.status),
+            "agent_identity": SETTINGS.agent_identity, "ontology": SETTINGS.ontology, "tracing": await asyncio.to_thread(tracing.status),
             "mode_label": ("LOCAL MODE: DuckDB + deterministic stand-in (no live Databricks or Claude calls)"
                            if SETTINGS.resolved_llm == "standin" and SETTINGS.data_backend == "local" else
                            f"data={SETTINGS.data_backend}, llm={SETTINGS.resolved_llm}")}
