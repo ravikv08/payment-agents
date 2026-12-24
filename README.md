@@ -16,7 +16,10 @@ for a **hypothetical** push-to-card / account-to-account / card-issuing processo
 | Single Transaction Intelligence agent + API | Done, **local stand-in mode** | finds the planted processor outage and cites incident INC-2041 |
 | Verified calculations, authorization, idempotency tests | Done | part of 156 passing tests (`make test`) |
 | Unity Catalog deploy + agents on a SQL warehouse | **Done** (2026-12-17): 54 tables in `workspace.finagent`; suite 126/136 on the warehouse, identical to local | `make dbx-deploy`, `make dbx-suite`, docs/DATABRICKS_DEPLOYMENT.md |
-| Spark foundation job + bundle + per-agent UC grants | Written, **not yet run** (grants need per-agent service principals) | `databricks.yml`, `databricks/jobs/`, `databricks/sql/grants.sql` |
+| Per-agent service principals + UC grants | **Applied** to the workspace; each agent sees only its own tables | `backend/scripts/provision_identities.py`, `verify_identities.py`, `databricks/sql/grants.sql` |
+| MLflow tracing on Databricks | **Working**, traces read back from the workspace | `backend/finagent/tracing.py`, `backend/scripts/trace_check.py` |
+| Data Chat (Genie lane) | Built, **not yet deployed** or measured | `backend/finagent/genie.py`, `frontend/app/data-chat/` |
+| Spark foundation job + bundle | Written, **not yet run** | `databricks.yml`, `databricks/jobs/` |
 | Claude mode | Implemented, **not yet run** with a key | `backend/finagent/llm.py` |
 | Multi-agent orchestrator (Phase 2) | Done, local | 6 specialists + report on a checkpointed dependency graph; durable tasks with idempotency, timeout, retry, cancellation, restart recovery |
 | Single vs multi-agent benchmark | Done, local | `python -m evals.benchmark`; results in docs/EVALUATION.md |

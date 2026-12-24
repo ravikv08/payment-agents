@@ -23,6 +23,9 @@ class Settings:
     databricks_http_path: str = field(default_factory=lambda: _env("DATABRICKS_WAREHOUSE_HTTP_PATH") or (
         f"/sql/1.0/warehouses/{_env('DATABRICKS_WAREHOUSE_ID')}" if _env("DATABRICKS_WAREHOUSE_ID") else ""))
 
+    # shared = every agent queries as the app identity; service_principal = each agent queries as its own principal
+    agent_identity: str = field(default_factory=lambda: _env("FINAGENT_AGENT_IDENTITY", "shared"))
+
     # ---- model plane ------------------------------------------------------
     llm_provider: str = field(default_factory=lambda: _env("FINAGENT_LLM", "auto"))  # auto | anthropic | standin
     orchestrator_model: str = field(default_factory=lambda: _env("FINAGENT_ORCHESTRATOR_MODEL", "claude-opus-5-5"))
