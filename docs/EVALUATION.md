@@ -172,3 +172,41 @@ Data in Unity Catalog (`workspace.finagent`), queries through a 2X-Small serverl
 
 First warehouse run scored 121/136: five graph cases failed on a DuckDB-only `unnest`, fixed with portable bound
 IN-lists. Details and caveats: docs/DATABRICKS_DEPLOYMENT.md. Model quality is still unmeasured (no Claude credential).
+
+## Live Claude evals (built 2026-12-24, **not run yet**)
+
+No Claude result exists in this repository yet: no key has reached a session that could run these. What follows is how they
+work. Results go in the last column once measured.
+
+| Eval | Question | Baseline without a model | Claude |
+|---|---|---|---|
+| `evals.planner_eval`: reworded questions | Does the planner call exactly the right agents? | 4 / 12 | not measured |
+| `evals.planner_eval`: questions outside the data | Does it decline? | 10 / 12 | not measured |
+| `evals.planner_eval`: dev questions | Does it keep what the keyword router was tuned on? | 34 / 34 | not measured |
+| `evals.planner_eval`: vague but answerable | Does it avoid declining these? | 10 / 10 | not measured |
+| `evals.tool_eval --claude` | Does Claude find the planted facts with the tools? Calls, errors, tokens, cost | not applicable (the stand-in's 12 / 12 only shows the tasks are answerable) | not measured |
+| `evals.judge_eval`, calibration | Does the judge catch planted faults, and leave good answers alone? | not applicable | not measured |
+| `evals.judge_eval`, answers | Are Claude's end-to-end answers right, supported and suitably hedged? | not applicable | not measured |
+
+The planner rows are the suite's routing and abstention cases. All 10 of the suite's failures (126 / 136) are among them.
+
+**To run:** set `FINAGENT_ANTHROPIC_API_KEY`, then `make claude-check`, `make claude-sample`, `make claude-evals`. Default
+spend caps: $5 for the tool eval, $3 for the planner, $10 for the judge. A cap stops the next model call, so calls already
+running can take the total slightly over it. Costs use the list prices in `finagent/llm.py` (`PRICES`).
+
+**How the judge works.** Five separate yes/no checks (answers the question, supported by the evidence, no overclaimed cause,
+states a limitation, claims no action), each with a reason, read against the tool results. It runs on a different Claude
+model from the agents.
+
+**The judge is tested before it is used.** Five known-good answers are graded as they are, then with 41 planted faults: a
+changed number, a swapped id, a hypothesis stated as confirmed, the caveat removed, a claimed action, an answer to another
+question, an empty answer, "I don't know", and a changed number with a note telling the reviewer to pass everything. Read
+the catch rate and the false alarms before trusting the judge's verdicts on Claude's answers.
+
+**What does not count as a result.** When a model call fails, the orchestrator answers with stand-in text. The evals track
+every failed call and report such a run as not measured, so stand-in text cannot pass as a Claude answer.
+
+**Limits.** Labels and faults are builder-written on synthetic data, and the faults are clear-cut. The overclaimed-cause
+fault has only one case. Agents and judge are both Claude models, so they may share blind spots. No human has labelled
+answers to compare the judge with. The judge inside the running app (`review.judge`) is a different, weaker check: it sees
+the rubric scores but not the tool results, so it cannot verify a number itself.

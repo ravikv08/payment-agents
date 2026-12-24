@@ -21,6 +21,17 @@ docker:
 .PHONY: tool-eval
 tool-eval:
 	cd backend && FINAGENT_TRACING=0 $(PY) -m evals.tool_eval
+.PHONY: claude-check claude-sample claude-evals
+claude-check:
+	cd backend && $(PY) -m evals.live
+claude-sample:
+	cd backend && $(PY) -m evals.tool_eval --claude --limit 3 --max-usd 2
+	cd backend && $(PY) -m evals.planner_eval --claude --limit 8 --max-usd 1
+	cd backend && $(PY) -m evals.judge_eval --claude --limit 3 --max-usd 3
+claude-evals:
+	cd backend && $(PY) -m evals.tool_eval --claude
+	cd backend && $(PY) -m evals.planner_eval --claude
+	cd backend && $(PY) -m evals.judge_eval --claude
 eval:
 	cd backend && $(PY) -m evals.run_eval
 eval-monitor:

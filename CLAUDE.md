@@ -16,6 +16,8 @@ Requirements baseline: the FinAgent Intelligence PRD (summarised in docs/IMPLEME
 ## Commands (from repo root)
 - `make data` rebuild the 100k local dataset; `make test` full suite; `make eval` MLflow eval; `make run` API on :8000
 - `make tool-eval` tool-use eval (offline; `cd backend && python -m evals.tool_eval --claude` runs it with Claude, billed)
+- `make claude-check` tests the Claude key with one tiny call; `make claude-sample` prices the live evals; `make claude-evals` runs
+  them in full (billed, each with a spend cap). Every other eval uses the stand-in unless `FINAGENT_LLM=auto`, even when a key is set
 - `make docs` regenerate docs/DATA_MODEL.md from code after changing schema, metrics or anomalies
 
 ## Conventions

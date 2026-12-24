@@ -14,12 +14,14 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import time
 from datetime import datetime, timedelta
 
-from finagent.agents.monitor import Monitor
-from finagent.config import SETTINGS
-from finagent.data.store import get_store
+os.environ.setdefault("FINAGENT_LLM", "standin")  # billing is opt-in: a key alone must not turn this eval into paid calls
+from finagent.agents.monitor import Monitor  # noqa: E402
+from finagent.config import SETTINGS  # noqa: E402
+from finagent.data.store import get_store  # noqa: E402
 
 IN_SCOPE = {"A1": {"ISS06", "apple_pay"}, "A3": {"M0042"}, "A10": {"PRC02"}, "A4": {"M0107"}, "A5": {"visa_direct"},
             "A6": {"M0150"}, "A13": {"mastercard"}}

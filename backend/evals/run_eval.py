@@ -3,7 +3,7 @@
 The synthetic generator plants known scenarios, so expected facts are exact (data/ground_truth.json).
 Code scorers run everywhere; LLM-judge scorers (Guidelines) are added when a Claude key is configured.
 
-    python -m evals.run_eval                      # local: ./mlruns
+    python -m evals.run_eval                      # local: ./mlruns, stand-in (FINAGENT_LLM=auto to run with Claude, billed)
     MLFLOW_TRACKING_URI=databricks python -m evals.run_eval   # Databricks experiment
 
 Per the agent-design guidance: freeze and version this set, keep a held-out split, re-run on every prompt,
@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
+os.environ.setdefault("FINAGENT_LLM", "standin")  # billing is opt-in: a key alone must not turn this eval into paid calls
 os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")
 import mlflow  # noqa: E402
 from mlflow.entities import Feedback  # noqa: E402

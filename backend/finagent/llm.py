@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
-from finagent.config import SETTINGS
+from finagent.config import SETTINGS, anthropic_key
 from finagent.tools.presentation import describe_error, render
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -32,10 +34,93 @@ ToolRunner = Callable[[str, dict], Awaitable[dict]]
 OnEvent = Callable[[str, dict], Awaitable[None]]
 
 
+# USD per million tokens (input, output), first-party list prices read 2026-12-23. No request here uses prompt caching.
+PRICES = {"claude-opus-5-6": (4.0, 20.0), "claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-6": (2.0, 10.0),
+          "claude-sonnet-5-5": (2.0, 10.0), "claude-opus-5": (5.0, 25.0), "claude-opus-4-8": (5.0, 25.0), "claude-sonnet-5": (2.0, 10.0)}
+
+
+class SpendCapReached(RuntimeError):
+    pass
+
+
+@dataclass
+class Ledger:
+    """Tokens, cost and failures of every model call made inside `with ledger:`, planner, workers, report and judge alike.
+
+    `failures` matters for measurement: the orchestrator answers with the stand-in when a model call fails, so a run with
+    failures is not a Claude result. A child ledger also books into its parent, and the parent's cap applies. The cap is
+    checked before each call, so calls already in flight can take the total slightly over it."""
+    cap_usd: float | None = None
+    parent: "Ledger | None" = None
+    calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    usd: float = 0.0
+    models: set[str] = field(default_factory=set)
+    failures: list[str] = field(default_factory=list)
+
+    def __enter__(self) -> "Ledger":
+        self._token = _LEDGER.set(self)
+        return self
+
+    def __exit__(self, *exc) -> None:
+        _LEDGER.reset(self._token)
+
+    def check(self, model: str) -> None:
+        if self.cap_usd is not None and model not in PRICES:
+            raise SpendCapReached(f"no price for {model}, so the spend cap cannot be enforced")
+        if self.cap_usd is not None and self.usd >= self.cap_usd:
+            raise SpendCapReached(f"spend cap of ${self.cap_usd:.2f} reached")
+        if self.parent:
+            self.parent.check(model)
+
+    def book(self, model: str, tokens_in: int, tokens_out: int) -> None:
+        # an unlisted model can only be a server-side fallback here; book it at the highest listed price, never at zero
+        p_in, p_out = PRICES.get(model, max(PRICES.values()))
+        self.input_tokens += tokens_in
+        self.output_tokens += tokens_out
+        self.usd += (tokens_in * p_in + tokens_out * p_out) / 1e6
+        self.models.add(model)
+        if self.parent:
+            self.parent.book(model, tokens_in, tokens_out)
+
+    def fail(self, why: str) -> None:
+        self.failures.append(why)
+        if self.parent:
+            self.parent.fail(why)
+
+
+_LEDGER: ContextVar[Ledger | None] = ContextVar("finagent_llm_ledger", default=None)
+
+
 def _client():
     import anthropic
 
+    if os.environ.get("FINAGENT_ANTHROPIC_API_KEY"):  # pin the host: the session's ANTHROPIC_BASE_URL is not FinAgent's
+        return anthropic.AsyncAnthropic(api_key=anthropic_key(), max_retries=10,
+                                        base_url=os.environ.get("FINAGENT_ANTHROPIC_BASE_URL") or "https://api.anthropic.com")
     return anthropic.AsyncAnthropic(max_retries=10)
+
+
+async def _create(client, **request):
+    """Every model call goes through here, so cost and failures cannot be missed."""
+    ledger = _LEDGER.get()
+    if ledger is None:
+        return await client.beta.messages.create(**request)
+    try:
+        ledger.check(request["model"])
+        resp = await client.beta.messages.create(**request)
+    except Exception as e:
+        ledger.fail(f"{type(e).__name__}: {e}"[:300])
+        raise
+    ledger.calls += 1
+    # usage.iterations lists every attempt, also one that a safety fallback replaced; top-level usage has only the last
+    served = getattr(resp, "model", None) or request["model"]
+    for it in getattr(resp.usage, "iterations", None) or [resp.usage]:
+        ledger.book(getattr(it, "model", None) or served, it.input_tokens, it.output_tokens)
+    if resp.stop_reason not in ("end_turn", "tool_use"):
+        ledger.fail(f"stop_reason {resp.stop_reason}")
+    return resp
 
 
 def _dump(blocks) -> list[dict]:
@@ -85,8 +170,8 @@ async def claude_tool_loop(system: str, user: str, tools: list[Any], run_tool: T
 
     try:
         for _ in range(MAX_TURNS):
-            resp = await client.beta.messages.create(
-                model=model, max_tokens=16000, system=system, tools=api_tools, messages=messages,
+            resp = await _create(
+                client, model=model, max_tokens=16000, system=system, tools=api_tools, messages=messages,
                 thinking={"type": "adaptive"}, output_config={"effort": effort or SETTINGS.worker_effort},
                 betas=[FALLBACK_BETA], fallbacks="default")
             usage["input_tokens"] += resp.usage.input_tokens
@@ -131,13 +216,15 @@ async def claude_tool_loop(system: str, user: str, tools: list[Any], run_tool: T
 async def claude_json(system: str, user: str, schema: dict, model: str | None = None, effort: str = "low") -> dict:
     """Single structured-output call (planner, judge)."""
     client = _client()
-    resp = await client.beta.messages.create(
-        model=model or SETTINGS.orchestrator_model, max_tokens=8000, system=system,
+    resp = await _create(
+        client, model=model or SETTINGS.orchestrator_model, max_tokens=8000, system=system,
         messages=[{"role": "user", "content": user}], thinking={"type": "adaptive"},
         output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
         betas=[FALLBACK_BETA], fallbacks="default")
     if resp.stop_reason == "refusal":
         raise RuntimeError("model refused")
+    if resp.stop_reason != "end_turn":  # max_tokens, schema_enforcement_failed: the text is not the answer
+        raise RuntimeError(f"no usable output: {resp.stop_reason}")
     return json.loads(_text(resp.content))
 
 

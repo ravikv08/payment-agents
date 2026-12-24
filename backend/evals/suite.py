@@ -19,6 +19,7 @@ import os
 import time
 
 os.environ.setdefault("FINAGENT_TRACING", "0")
+os.environ.setdefault("FINAGENT_LLM", "standin")  # billing is opt-in: a key alone must not turn this eval into paid calls
 
 from evals.routing_eval import CASES as ROUTING  # noqa: E402
 from finagent.agents.investigator import Budget, investigate  # noqa: E402

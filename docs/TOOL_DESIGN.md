@@ -59,6 +59,7 @@ the 12 / 12 task result in offline mode comes from the deterministic stand-in: i
 To measure (billed to the key in use):
 
 ```
+cd backend && python -m evals.tool_eval --claude --limit 3 --max-usd 2   # a priced sample
 cd backend && python -m evals.tool_eval --claude
 ```
 
