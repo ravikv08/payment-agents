@@ -72,9 +72,9 @@ optional Neo4j Community export (parity-checked). See docs/KNOWLEDGE_GRAPH.md.
 - 6a **done** (2026-12-17): medallion + graph deployed to `workspace.finagent` (54 tables, row counts match), agents,
   136-case suite and monitor replay run on the SQL warehouse: 126/136, identical to local; 41/41 fact answers
   identical. See docs/DATABRICKS_DEPLOYMENT.md.
-- 6b in progress: per-agent service principals and grants **applied**; MLflow tracing on Databricks **working**; Genie Data
-  Chat **built, not deployed**. Next: live Claude measurements, NVIDIA Auto Ontology compared with the curated ontology,
-  warehouse re-run as the agents' own principals. Later: Databricks App + bundle deploy, managed MCP, LangGraph option.
+- 6b in progress: per-agent service principals and grants **applied and checked on the warehouse** (suite 126/136, 41/41
+  fact answers identical to local); MLflow tracing on Databricks **working**; Genie Data
+  Chat **built, not deployed**. Next: live Claude measurements, NVIDIA Auto Ontology compared with the curated ontology. Later: Databricks App + bundle deploy, managed MCP, LangGraph option.
 
 ## Open decisions (need the person)
 | Decision | Default until decided |

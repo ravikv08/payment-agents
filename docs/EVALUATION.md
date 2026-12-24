@@ -172,3 +172,15 @@ Data in Unity Catalog (`workspace.finagent`), queries through a 2X-Small serverl
 
 First warehouse run scored 121/136: five graph cases failed on a DuckDB-only `unnest`, fixed with portable bound
 IN-lists. Details and caveats: docs/DATABRICKS_DEPLOYMENT.md. Model quality is still unmeasured (no Claude credential).
+
+## Measured, Phase 6b: each agent on its own Databricks login (2026-12-24, deterministic stand-in planner)
+
+| Check | Result |
+|---|---|
+| Allowed and forbidden `SELECT` per agent | 15/15 agents correct |
+| Acceptance suite (136) on the warehouse | 126 (0.926): facts 41/41, security 19/19, investigator 8/8, abstention 20/22, routing 38/46 |
+| Fact answers identical to local, word for word | 41/41 |
+| Fact case latency p50 / p95 | 2,027 / 5,689 ms (another check was using the same warehouse, so not comparable with 6a) |
+
+The first parity run gave 38/41. The three differences were only the "earlier findings in memory" count, because both sides
+shared one state store. `scripts/parity_check.py` now gives each side an empty one. Model quality is still unmeasured here.

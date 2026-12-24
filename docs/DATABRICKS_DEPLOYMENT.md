@@ -104,6 +104,10 @@ the gateway picks the connection from the agent name in the verified token. Cred
 secrets that stay in memory and are deleted at exit; the app process then holds admin rights, so do not use it in production.
 An agent without a principal is refused, never run as the app.
 
+Measured on the warehouse 2026-12-24 (stand-in planner): every allowed read works and `cards` and `bronze_transactions` are
+denied for 15 of 15 agents. With each agent on its own principal the acceptance suite scores 126/136 and 41/41 fact answers
+match local mode word for word. The default stays `shared`, because `service_principal` needs a stored secret per agent.
+
 ## MLflow tracing on Databricks
 
 `MLFLOW_TRACKING_URI=databricks` sends every run to `/Shared/finagent-poc`. Measured 2026-12-24 with `make dbx-trace` (stand-in
@@ -121,6 +125,6 @@ created yet, and no Genie answer has been measured.** To deploy: `make dbx-ident
 
 ## Not done yet
 
-- Warehouse re-check of the above: since about 2026-12-21 Databricks refuses to start the warehouse (workspace marked inactive).
+- Genie space, its principal and measured Genie answers.
 - Claude planner measurements (routing paraphrases and abstention are the cases it should move).
 - Databricks App deployment, bundle deploy of the Spark jobs, managed MCP.
