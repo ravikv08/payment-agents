@@ -52,7 +52,7 @@ async def main(claude: bool, limit: int | None, max_usd: float) -> dict:
         r = [x for x in rows if x["split"] == split]
         summary[split] = {"passed": sum(x["pass"] is True for x in r), "n": sum(x["error"] is None for x in r),
                           "not_measured": sum(x["error"] is not None for x in r)}
-    out = {"mode": SETTINGS.orchestrator_model if claude else "keyword router (no model)", "usd": round(spend.usd, 4),
+    out = {"mode": SETTINGS.orchestrator_model if claude else "keyword router (no model)", "ontology": SETTINGS.ontology, "usd": round(spend.usd, 4),
            "summary": summary, "rows": rows}
     (ROOT / "data" / f"planner_eval_{'claude' if claude else 'standin'}.json").write_text(json.dumps(out, indent=2))
     return out
