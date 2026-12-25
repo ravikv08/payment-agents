@@ -66,13 +66,14 @@ Each was reproduced first, and has a test in `backend/tests/test_platform.py`.
 ## Measured
 One server process, 4 cores, local DuckDB, stand-in planner, light question (two specialists). Not a warehouse or Claude measurement.
 
-| People at once | Before: median / p95 | After: median / p95 |
-|---|---|---|
-| 1 | 0.13 s | 0.10 s / 0.12 s |
-| 16 | not measured | 0.86 s / 1.06 s |
-| 60 | 3.64 s / 4.10 s, all accepted | 0.95 s / 1.09 s for the 16 accepted; the rest get 429 |
+| People at once | Before Phase 7 | With limits | With limits and faster saves |
+|---|---|---|---|
+| 1 | 0.13 s | 0.10 s / 0.12 s | 0.03 s / 0.04 s |
+| 16 | not measured | 0.86 s / 1.06 s | 0.33 s / 0.37 s |
+| 60 | 3.64 s / 4.10 s, all accepted | 0.95 s / 1.09 s for those accepted; the rest get 429 | 0.50 s / 0.57 s for those accepted; the rest get 429 |
+| Runs per second, 16 at once | not measured | 17 | 46 |
 
-One process finishes about 17 of these runs a second, before and after. The limit keeps answers fast, it does not add capacity.
+Each cell is median / p95. What changed is in [WALKTHROUGH.md](WALKTHROUGH.md#bottlenecks-found-and-fixed).
 
 ## Before a production deployment
 Not done, and a GO does not cover it:

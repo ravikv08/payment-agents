@@ -134,6 +134,10 @@ class SQLiteCheckpointStore(_SQLBase):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.path = Path(path)
         self._con = sqlite3.connect(str(path), check_same_thread=False)
+        # Write-ahead log: a commit survives a crash of this process without waiting for the disk. A run commits about 50 times,
+        # and that wait was half its time. Only a power cut can lose the last commits; Postgres is the store for production.
+        self._con.execute("PRAGMA journal_mode = WAL")
+        self._con.execute("PRAGMA synchronous = NORMAL")
         self._lock = threading.Lock()
         for d in DDL:
             self._exec(d.replace("DOUBLE PRECISION", "REAL"))
@@ -142,7 +146,8 @@ class SQLiteCheckpointStore(_SQLBase):
         with self._lock:
             cur = self._con.execute(sql, args)
             out = cur.fetchall() if fetch else None
-            self._con.commit()
+            if self._con.in_transaction:
+                self._con.commit()
             return out
 
 

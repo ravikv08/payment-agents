@@ -10,6 +10,7 @@ plus per-check detail and the query ids it used.
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import datetime, timedelta
 from typing import Any
@@ -40,14 +41,14 @@ async def data_quality(anchor: datetime, days: int, wallet: str = "any") -> dict
     start = (anchor - timedelta(days=days)).replace(minute=0, second=0, microsecond=0)
     p = {"s": str(start), "w": wallet}
     wf = "AND (:w = 'any' OR t.wallet = :w)"
-    silver = (await q(f"""SELECT COUNT(*) AS n, MAX(t.txn_ts) AS latest,
+    silver, gold = await asyncio.gather(q(f"""SELECT COUNT(*) AS n, MAX(t.txn_ts) AS latest,
             SUM(CASE WHEN t.status IS NULL OR t.merchant_id IS NULL OR t.amount_minor IS NULL OR t.processor_id IS NULL
                      THEN 1 ELSE 0 END) AS nulls,
             SUM(CASE WHEN t.amount_minor <= 0 THEN 1 ELSE 0 END) AS non_positive,
             COUNT(DISTINCT CAST(t.txn_ts AS DATE)) AS days_present
-          FROM {{transactions}} t WHERE t.txn_ts >= CAST(:s AS TIMESTAMP) {wf}""", p))[0]
-    gold = (await q("""SELECT SUM(g.txns) AS n, MAX(g.hour) AS latest_hour FROM {gold_txn_hourly} g
-                       WHERE g.hour >= CAST(:s AS TIMESTAMP)""", {"s": str(start)}))[0]
+          FROM {{transactions}} t WHERE t.txn_ts >= CAST(:s AS TIMESTAMP) {wf}""", p), q("""SELECT SUM(g.txns) AS n, MAX(g.hour) AS latest_hour FROM {gold_txn_hourly} g
+                       WHERE g.hour >= CAST(:s AS TIMESTAMP)""", {"s": str(start)}))
+    silver, gold = silver[0], gold[0]
     latest = silver["latest"]
     latest = datetime.fromisoformat(str(latest)) if latest is not None and not isinstance(latest, datetime) else latest
     lh = gold["latest_hour"]

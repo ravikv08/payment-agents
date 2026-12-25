@@ -30,11 +30,11 @@ Local synthetic data, deterministic stand-in planner (no Claude calls). `python 
 |---|---|---|
 | 12 questions: answer, plan, scores and tool calls | reference | identical on 12 of 12 |
 | 136-case suite | 126 | 126, the same 10 failures |
-| Full 30-day report, median | 2.07 s | 2.11 s |
-| Short question (settlement breaks), median | 30 ms | 60 ms |
-| Saved state for a full report | 328 KB | 416 KB |
+| Full 30-day report, median | 0.13 s | 0.17 s |
+| Short question (settlement breaks), median | 17 ms | 46 ms |
+| Saved state for a full report | 316 KB | 424 KB |
 
-LangGraph added about 20 to 35 ms per run. Killing the process (`kill -9`) in the middle of a run and resuming repeated only the unfinished
+LangGraph added about 25 to 40 ms per run. Killing the process (`kill -9`) in the middle of a run and resuming repeated only the unfinished
 agents, in both places tested. A traced run on Databricks MLflow had the same 41 spans and 27 tool calls on each engine.
 
 ## When to use which
@@ -57,12 +57,12 @@ disputes are done. With a slow unrelated specialist, LangGraph would finish late
 ## Storage
 
 SQLite: a file next to the run store, `data/checkpoints.langgraph.db`. Postgres (`FINAGENT_PG_DSN`, needs the `postgres` extra): a separate
-`langgraph` schema, because LangGraph and this app both have a table named `checkpoints`. Conversations are kept until deleted by hand;
-there is no retention job yet.
+`langgraph` schema, because LangGraph and this app both have a table named `checkpoints`. Conversations are kept until
+`scripts/purge_history.py` removes the old ones. Nothing runs it on a schedule yet.
 
 ## Limits
 
 - Follow-ups with Claude as the planner are implemented but not measured. The stand-in uses a narrow rule: a follow-up names a new topic,
   period or wallet. Other wording is treated as a new question.
-- The engines were not compared on the SQL warehouse.
+- On the SQL warehouse only one conversation (a question and its follow-up) was compared: the same answers as locally.
 - With several server processes, two questions sent to one conversation at the same moment are not blocked.

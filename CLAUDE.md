@@ -21,6 +21,7 @@ Requirements baseline: the FinAgent Intelligence PRD (summarised in docs/IMPLEME
 - `make ontology-compare` curated vs NVIDIA Auto Ontology (docs/ONTOLOGY_COMPARISON.md); `FINAGENT_ONTOLOGY=nvidia` switches planner context
 - `FINAGENT_ORCHESTRATOR=langgraph` switches the orchestrator engine (docs/LANGGRAPH.md). Both engines share the stages in
   `OrchestratorRun`: change behaviour there, never in one engine. `python scripts/compare_orchestrators.py` checks they agree
+- `make trace Q="..."` prints one request step by step; docs/WALKTHROUGH.md quotes it and `tests/test_walkthrough.py` checks the answers
 - `make gate` quality gates a PR must pass (docs/QUALITY_GATES.md), `make gate-release` before a deployment; `make lock` after changing
   dependencies. Never lower a threshold or add to `qa/baseline.json` to get a pass. A deployment needs the owner's approval, also after a GO
 - `make docs` regenerate docs/DATA_MODEL.md from code after changing schema, metrics or anomalies
