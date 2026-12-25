@@ -20,6 +20,7 @@ Requirements baseline: the FinAgent Intelligence PRD (summarised in docs/IMPLEME
 - `make claude-check` tests the Claude key with one tiny call; `make claude-sample` prices the live evals; `make claude-evals` runs
   them in full (billed, each with a spend cap). Every other eval uses the stand-in unless `FINAGENT_LLM=auto`, even when a key is set
 - `make dbx-identities` / `dbx-trace` / `dbx-genie` Databricks principals and grants, trace check, Data Chat space
+- `make ontology-compare` curated vs NVIDIA Auto Ontology (docs/ONTOLOGY_COMPARISON.md); `FINAGENT_ONTOLOGY=nvidia` switches planner context
 - `make docs` regenerate docs/DATA_MODEL.md from code after changing schema, metrics or anomalies
 
 ## Conventions

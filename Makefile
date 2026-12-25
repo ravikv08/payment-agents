@@ -69,3 +69,8 @@ dbx-genie:
 	cd backend && $(PY) scripts/deploy_genie.py --apply --catalog $(CATALOG) --schema $(SCHEMA)
 dbx-genie-ask:
 	cd backend && $(PY) scripts/deploy_genie.py --ask --catalog $(CATALOG) --schema $(SCHEMA)
+.PHONY: ontology-build ontology-compare
+ontology-build:  ## NVIDIA Auto Ontology: AO_SRC=/path/to/auto-ontology make ontology-build
+	backend/scripts/auto_ontology/build.sh
+ontology-compare:
+	cd backend && $(PY) scripts/auto_ontology/compare.py
