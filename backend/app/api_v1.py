@@ -13,15 +13,17 @@ import os
 import time
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.platform import Question, User, operator, visible_audit
 from finagent import analytics
 from finagent.agents.monitor import Monitor
 from finagent.alerts import investigation_request, list_alerts
 from finagent.briefing import daily_briefing
 from finagent.config import SETTINGS
+from finagent.errors import public
 from finagent.genie import EXAMPLES as genie_examples
 from finagent.genie import LANE_LABEL, GenieChat, GenieUnavailable
 from finagent.security.audit import get_audit
@@ -40,12 +42,14 @@ class Runtime:
     cache: dict = {}
 
     @classmethod
+    def alerts_state(cls) -> str:
+        """An empty alert list means "nothing is wrong" only when this is `ready`. Catching up takes seconds locally and
+        minutes on a warehouse."""
+        return "failed" if cls.monitor_error else "ready" if cls.monitor_ready else "checking"
+
+    @classmethod
     def version(cls) -> int:
         return cls.engine.state.ticks if cls.engine else 0
-
-
-def _user(req: Request) -> str:
-    return req.headers.get("x-forwarded-email") or req.headers.get("x-forwarded-user") or "local-user"
 
 
 async def cached(key: tuple, fn, ttl: float = 30.0):
@@ -99,7 +103,7 @@ async def start_runtime() -> None:
             await _catch_up()
         Runtime.monitor_ready = True
     except Exception as e:  # noqa: BLE001 - surface in /system, never crash the app
-        Runtime.monitor_error = f"{type(e).__name__}: {e}"
+        Runtime.monitor_error = public(e, "alert monitor start")
         Runtime.monitor_ready = True
 
 
@@ -184,7 +188,7 @@ async def market_context() -> dict:
 # --------------------------------------------------------------------------- alerts
 @router.get("/alerts")
 async def alerts(include_resolved: bool = False) -> dict:
-    return _label(await list_alerts(Monitor(OPS), include_resolved))
+    return _label({**await list_alerts(Monitor(OPS), include_resolved), "alerts_state": Runtime.alerts_state()})
 
 
 async def _alert(alert_id: str) -> dict:
@@ -205,9 +209,9 @@ class StatusChange(BaseModel):
 
 
 @router.post("/alerts/{alert_id}/status")
-async def alert_status(alert_id: str, body: StatusChange, req: Request) -> dict:
+async def alert_status(alert_id: str, body: StatusChange, who: User) -> dict:
     try:
-        return Monitor(OPS).set_status(alert_id, body.status, _user(req), body.note)
+        return Monitor(OPS).set_status(alert_id, body.status, who, body.note)
     except KeyError:
         raise HTTPException(404, "unknown alert") from None
     except ValueError as e:
@@ -224,7 +228,8 @@ async def alert_investigation(alert_id: str, mode: Literal["recursive", "multi"]
 # --------------------------------------------------------------------------- briefing
 @router.get("/briefing")
 async def briefing() -> dict:
-    return await cached(("briefing",), lambda: daily_briefing(Monitor(OPS)), ttl=15)
+    state = Runtime.alerts_state()
+    return await cached(("briefing", state), lambda: daily_briefing(Monitor(OPS), state), ttl=15)
 
 
 # --------------------------------------------------------------------------- monitoring
@@ -241,24 +246,22 @@ async def monitor() -> dict:
                                           "investigation_run_id")} for a in m.alerts()]}
 
 
-@router.post("/monitor/pause")
+@router.post("/monitor/pause", dependencies=[Depends(operator)])
 async def monitor_pause() -> dict:
     return Monitor(OPS).pause()
 
 
-@router.post("/monitor/resume")
+@router.post("/monitor/resume", dependencies=[Depends(operator)])
 async def monitor_resume() -> dict:
     return Monitor(OPS).resume()
 
 
 # --------------------------------------------------------------------------- governance
 @router.get("/governance")
-async def governance() -> dict:
-    from finagent.security.audit import get_audit, verify_chain
+async def governance(who: User) -> dict:
     from finagent.security.gateway import AGENT_POLICY
 
-    a = get_audit()
-    ok, n = verify_chain(a.path) if a.path.exists() else (True, 0)
+    ok, n = await asyncio.to_thread(get_audit().status)
     pol = {k: {"tools": list(v.get("tools", [])), "max_calls": v.get("max_calls")} for k, v in AGENT_POLICY.items()}
     from pathlib import Path
     evals = {}
@@ -273,7 +276,7 @@ async def governance() -> dict:
                          "Retrieved text (merchant names, incident notes) treated as untrusted and sanitised",
                          "No money movement, merchant blocking or limit changes; humans own every action",
                          "Synthetic data only; tokens instead of card numbers; integer minor units"],
-            "recent_audit": a.tail(25)}
+            "recent_audit": await asyncio.to_thread(visible_audit, who, 25)}
 
 
 # --------------------------------------------------------------------------- live simulator
@@ -295,7 +298,7 @@ class ScenarioIn(BaseModel):
 
 
 class ChatIn(BaseModel):
-    question: str = Field(min_length=1, max_length=2000)
+    question: Question
     conversation_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
 
@@ -329,26 +332,24 @@ async def data_chat_info() -> dict:
 
 
 @router.post("/data-chat")
-async def data_chat_send(body: ChatIn, req: Request) -> dict:
-    user = _user(req)
-    if body.conversation_id and Chat.owner.get(body.conversation_id) != user:
+async def data_chat_send(body: ChatIn, who: User) -> dict:
+    if body.conversation_id and Chat.owner.get(body.conversation_id) != who:
         raise HTTPException(404, "conversation not found")
     out = await _genie(GenieChat.send, body.question, body.conversation_id)
     if len(Chat.owner) > 5000:
         Chat.owner.clear()
-    Chat.owner[out["conversation_id"]] = user
-    get_audit().write("genie_question", user=user, question=body.question, **out)
+    Chat.owner[out["conversation_id"]] = who
+    get_audit().write("genie_question", user=who, question=body.question, **out)
     return out
 
 
 @router.get("/data-chat/{conversation_id}/{message_id}")
-async def data_chat_poll(conversation_id: str, message_id: str, req: Request) -> dict:
-    user = _user(req)
-    if Chat.owner.get(conversation_id) != user:
+async def data_chat_poll(conversation_id: str, message_id: str, who: User) -> dict:
+    if Chat.owner.get(conversation_id) != who:
         raise HTTPException(404, "conversation not found")
     out = await _genie(GenieChat.poll, conversation_id, message_id)
     if out["done"]:
-        get_audit().write("genie_answer", user=user, conversation_id=conversation_id, message_id=message_id,
+        get_audit().write("genie_answer", user=who, conversation_id=conversation_id, message_id=message_id,
                           status=out["status"], sql=[p["sql"] for p in out.get("parts", []) if p["kind"] == "query"])
     return out
 
@@ -358,21 +359,21 @@ async def live_state() -> dict:
     return Runtime.engine.snapshot() if Runtime.engine else {"simulated": True, "enabled": False}
 
 
-@router.post("/live/start")
-async def live_start(body: LiveStart, req: Request) -> dict:
+@router.post("/live/start", dependencies=[Depends(operator)])
+async def live_start(body: LiveStart) -> dict:
     eng = _engine()
     eng.start(body.step_minutes, body.interval_s)
     return eng.snapshot()
 
 
-@router.post("/live/pause")
+@router.post("/live/pause", dependencies=[Depends(operator)])
 async def live_pause() -> dict:
     eng = _engine()
     eng.pause()
     return eng.snapshot()
 
 
-@router.post("/live/tick")
+@router.post("/live/tick", dependencies=[Depends(operator)])
 async def live_tick() -> dict:
     eng = _engine()
     if eng.state.running:
@@ -380,15 +381,14 @@ async def live_tick() -> dict:
     return await eng.tick()
 
 
-@router.post("/live/scenario")
-async def live_scenario(body: ScenarioIn, req: Request) -> dict:
+@router.post("/live/scenario", dependencies=[Depends(operator)])
+async def live_scenario(body: ScenarioIn, who: User) -> dict:
     eng = _engine()
     try:
         sc = eng.add_scenario(body.type, body.target, body.hours)
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
-    from finagent.security.audit import get_audit
-    get_audit().write("live_scenario", user=_user(req), scenario=sc.type, target=sc.target, hours=body.hours)
+    get_audit().write("live_scenario", user=who, scenario=sc.type, target=sc.target, hours=body.hours)
     return eng.snapshot()
 
 

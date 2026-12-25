@@ -22,7 +22,7 @@ def _fmt(k: dict) -> str:
     return {"ratio": f"{100 * v:.1f}%", "bps": f"{v:.0f} bps", "minor": f"${v / 100:,.0f}", "ms": f"{v:,.0f} ms"}.get(u, f"{v:,.0f}")
 
 
-async def daily_briefing(monitor) -> dict:
+async def daily_briefing(monitor, alerts_state: str = "ready") -> dict:
     ov = await analytics.overview("24h")
     al = await list_alerts(monitor)
     kp = {k["key"]: k for k in ov["kpis"]}
@@ -68,7 +68,11 @@ async def daily_briefing(monitor) -> dict:
                 + (f"{len([a for a in al['alerts'] if a['active']])} active alert(s) with ${impact / 100:,.0f} estimated impact; "
                    if impact else "No active incidents; ")
                 + (f"{len(breaches)} KPI(s) below target." if breaches else "all KPIs within target."))
-    return {"as_of": ov["as_of"], "simulated": True, "headline": headline, "headline_mode": "template",
+    if alerts_state != "ready":  # no alerts yet is not the same as no incidents, so give no all-clear
+        state = "alerts pending" if alerts_state == "checking" else "alerts unavailable"
+        headline = (("Still checking for incidents after a restart. " if alerts_state == "checking" else "Alerts are unavailable: the monitor failed to start. ")
+                    + (f"{len(breaches)} KPI(s) below target." if breaches else "All KPIs are within target."))
+    return {"as_of": ov["as_of"], "simulated": True, "alerts_state": alerts_state, "headline": headline, "headline_mode": "template",
             "health_score": score, "health_state": state, "kpis": ov["kpis"], "kpi_health_score": ov["health_score"],
             "health_formula": "100 - 15 per KPI off target - 6 per KPI >10% worse than baseline - 15/8/4 per active critical/high/medium alert",
             "top_risks": [{"alert_id": a["id"], "severity": a["severity"], "text": a["headline"], "impact_minor": a["impact"]["impact_minor"],

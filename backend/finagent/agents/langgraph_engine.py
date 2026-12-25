@@ -23,6 +23,7 @@ from langgraph.runtime import Runtime
 from langsmith import tracing_context
 
 from finagent.agents.orchestrator import ALL_AGENTS, OrchestratorRun, follow_up
+from finagent.errors import ConversationBusy, ConversationNotFound
 
 KEEP_TURNS = 10
 NEW_TURN = {"__new_turn__": True}  # clears the previous turn's agent outputs
@@ -136,7 +137,7 @@ def open_thread(cp, run_id: str, thread_id: str | None, user: str) -> str:
     if thread_id:
         first = cp.conversation(thread_id)
         if not first or first["thread_id"] != thread_id or first["user"] != user:
-            raise LookupError("unknown conversation")
+            raise ConversationNotFound("unknown conversation")
         _check_free(thread_id)
     cp.link_conversation(run_id, thread_id or run_id, user)
     return thread_id or run_id
@@ -145,16 +146,16 @@ def open_thread(cp, run_id: str, thread_id: str | None, user: str) -> str:
 def reopen(link: dict, run_id: str, user: str) -> str:
     """The conversation of an interrupted run. Only its latest run can be resumed: a later question replaced the saved state."""
     if link["user"] != user:
-        raise LookupError("unknown conversation")
+        raise ConversationNotFound("unknown conversation")
     if link["latest_run"] != run_id:
-        raise LookupError("this conversation has moved on; ask the question again")
+        raise ConversationNotFound("this conversation has moved on; ask the question again")
     _check_free(link["thread_id"])
     return link["thread_id"]
 
 
 def _check_free(thread_id: str) -> None:
     if thread_id in _active:
-        raise RuntimeError("this conversation is still answering the previous question")
+        raise ConversationBusy("this conversation is still answering the previous question")
 
 
 async def run(r: OrchestratorRun) -> bool:

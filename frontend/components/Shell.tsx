@@ -99,7 +99,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <Nav />
         <div className="main">
           <TopBar />
-          <div className="content">{children}</div>
+          <main className="content">{children}</main>
         </div>
       </div>
     </LiveProvider>

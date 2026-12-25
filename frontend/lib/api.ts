@@ -18,6 +18,12 @@ export async function postJSON<T = any>(path: string, body: unknown): Promise<T>
 }
 
 /** Fetch + auto-refresh when a simulated batch lands (live mode) or every `pollMs` in batch mode. */
+/** Why an empty alert list is not an all-clear. */
+export const NO_ALERTS: Record<string, string> = {
+  checking: "Still checking for incidents after a restart. This list fills in when the check is done.",
+  failed: "Alerts are unavailable: the monitor failed to start.",
+};
+
 export function useApi<T = any>(path: string | null, pollMs = 0) {
   const { version } = useContext(LiveContext);
   const [data, setData] = useState<T | null>(null);
@@ -52,7 +58,7 @@ export async function streamAsk(body: { question: string; pattern: string; alert
                                 onEvent: (e: AgentEvent) => void, signal?: AbortSignal) {
   const r = await fetch(API + "/api/ask", { method: "POST", headers: { "Content-Type": "application/json" },
                                            body: JSON.stringify(body), signal });
-  if (!r.ok || !r.body) throw new Error(`${r.status}`);
+  if (!r.ok || !r.body) throw new Error((await r.json().catch(() => null))?.detail ?? `${r.status}`);
   const reader = r.body.getReader();
   const dec = new TextDecoder();
   let buf = "";

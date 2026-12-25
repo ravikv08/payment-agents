@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timedelta
-from typing import Any
 
 from finagent.analytics import NETWORK_NAMES, Q, now
 from finagent.security.guardrails import safe_display_name

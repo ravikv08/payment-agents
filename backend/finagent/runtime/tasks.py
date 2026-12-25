@@ -24,6 +24,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
+from finagent.errors import without_detail
+
 TERMINAL = {"succeeded", "failed", "timed_out", "cancelled"}
 
 DDL = """CREATE TABLE IF NOT EXISTS tasks (
@@ -32,6 +34,11 @@ DDL = """CREATE TABLE IF NOT EXISTS tasks (
   finished_at DOUBLE PRECISION, result_json TEXT, error TEXT, duplicate_callbacks INTEGER)"""
 COLS = ["task_id", "run_id", "parent_id", "agent", "idempotency_key", "status", "attempts", "created_at",
         "started_at", "finished_at", "result_json", "error", "duplicate_callbacks"]
+
+
+def public_task(t: dict) -> dict:
+    """A task record without its result or internal error text."""
+    return {k: v for k, v in t.items() if k != "result_json"} | {"error": without_detail(t.get("error"))}
 
 
 def idempotency_key(run_id: str, agent: str, inputs: dict) -> str:
@@ -77,7 +84,8 @@ class TaskStore:
 
     def complete(self, task_id: str, status: str, result: Any = None, error: str | None = None) -> bool:
         """First writer wins. Returns False (and counts a duplicate) if the task is already terminal."""
-        assert status in TERMINAL
+        if status not in TERMINAL:
+            raise ValueError(f"{status!r} does not end a task")
         cur = self.get(task_id)
         if cur is None:
             raise KeyError(task_id)

@@ -111,7 +111,8 @@ def test_api_says_what_is_missing_when_not_connected(api, monkeypatch):
     assert r.status_code == 503 and "no local stand-in" in r.json()["detail"]
 
 
-def test_api_conversation_guardrails_and_ownership(api):
+def test_api_conversation_guardrails_and_ownership(api, settings):
+    settings(auth="proxy")
     client, api_v1 = api
     fake = FakeGenie()
     api_v1.Chat.client = genie.GenieChat(NS(genie=fake), "s")

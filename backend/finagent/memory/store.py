@@ -104,9 +104,3 @@ class Memory:
         rows = self.cp._exec(self._q("SELECT run_id, claim, verdict, created_at FROM findings WHERE entity = ? "
                                      "AND run_id <> ? ORDER BY created_at DESC LIMIT ?"), (entity, exclude_run or "", k), True)
         return [{"run_id": r[0], "claim": r[1], "verdict": r[2], "status": "prior_unverified"} for r in rows]
-
-    def similar_episodes(self, question: str, k: int = 3) -> list[dict]:
-        words = set(re.findall(r"[a-z]{4,}", question.lower()))
-        rows = self.cp._exec(self._q("SELECT run_id, pattern, question, summary FROM episodes ORDER BY created_at DESC LIMIT 200"), (), True)
-        scored = sorted(((len(words & set(re.findall(r"[a-z]{4,}", r[2].lower()))), r) for r in rows), key=lambda x: -x[0])
-        return [{"run_id": r[0], "pattern": r[1], "question": r[2], "status": "prior_unverified"} for s, r in scored if s][:k]

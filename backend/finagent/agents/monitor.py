@@ -21,7 +21,6 @@ import math
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
 
 from finagent.agents.orchestrator import _anchor
 from finagent.data.store import get_store
@@ -269,6 +268,7 @@ class Monitor:
         rid = prior[0][0] if prior else None  # one investigation per monitor-day: related alerts share it
         if rid is None:
             rid = (await investigate(f"monitor escalation: {b['rule']} on {b['entity']}", day=f"{s:%Y-%m-%d}", user=self.user))["run_id"]
+            self.cp.set_owner(rid, self.user, shared=True)
         self.cp._exec(self.cp._q("UPDATE monitor_alerts SET investigation_run_id = ? WHERE dedup_key = ?"), (rid, key))
         return rid
 

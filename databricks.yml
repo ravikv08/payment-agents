@@ -1,4 +1,4 @@
-# Declarative Automation Bundle for FinAgent Intelligence. NOT yet deployed (no workspace credentials yet).
+# Declarative Automation Bundle for FinAgent Intelligence. NOT yet deployed. Deploy only after `make gate-release` says GO and a person approves (docs/QUALITY_GATES.md).
 #   databricks bundle validate -t dev && databricks bundle deploy -t dev
 #   databricks bundle run finagent_foundation -t dev   # bronze -> silver -> gold + DQ + grants (synthetic data)
 #   databricks bundle run finagent_app -t dev          # FastAPI app (single agent + visualiser)
@@ -7,9 +7,9 @@ bundle:
 
 variables:
   catalog:
-    default: finagent_poc
+    default: workspace
   schema:
-    default: payments
+    default: finagent
   rows:
     default: "100000"
   warehouse_id:

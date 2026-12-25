@@ -1,12 +1,16 @@
 # Databricks App runtime config (source_code_path: ./backend). Resources come from databricks.yml via valueFrom.
-command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "10"]
 env:
   - name: FINAGENT_DATA_BACKEND
     value: databricks
   - name: FINAGENT_CATALOG
-    value: finagent_poc
+    value: workspace
   - name: FINAGENT_SCHEMA
-    value: payments
+    value: finagent
+  - name: FINAGENT_AUTH               # the signed-in user comes from the Databricks Apps proxy; the app refuses to start without this
+    value: proxy
+  # - name: FINAGENT_OPERATORS        # comma-separated emails that may see every run and the audit log and control the monitor
+  #   value: someone@example.com
   - name: DATABRICKS_WAREHOUSE_ID
     valueFrom: sql-warehouse
   - name: ANTHROPIC_API_KEY          # remove to run the labelled local stand-in instead of Claude

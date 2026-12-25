@@ -20,7 +20,7 @@ from finagent.agents.orchestrator import follow_up, run_question, standin_plan, 
 from finagent.agents.specialists import SPECIALISTS  # noqa: E402
 from finagent.events import Emitter  # noqa: E402
 from finagent.runtime import checkpoints as cpmod  # noqa: E402
-from finagent.runtime.tasks import RetryPolicy, TaskStore  # noqa: E402
+from finagent.runtime.tasks import TaskStore  # noqa: E402
 
 FULL = "Give me a full end-to-end health report for the last 30 days"
 APPLE = "How is Apple Pay fraud over the last 7 days?"
@@ -247,7 +247,7 @@ def test_langsmith_stays_off_even_when_the_shell_enables_it(monkeypatch):
     assert not made
 
 
-def test_api_runs_a_follow_up():
+def test_api_runs_a_follow_up(settings):
     import json
 
     from fastapi.testclient import TestClient
@@ -256,7 +256,8 @@ def test_api_runs_a_follow_up():
 
     def final(r):
         return next(e for e in (json.loads(x[6:]) for x in r.text.splitlines() if x.startswith("data: ")) if e["kind"] in ("final", "error"))
-    c = TestClient(app)
+    settings(auth="proxy")
+    c = TestClient(app, headers={"x-forwarded-user": "alice"})
     a = final(c.post("/api/ask", json={"question": APPLE, "pattern": "orchestrator", "engine": "langgraph"}))
     b = final(c.post("/api/ask", json={"question": "and for Google Pay?", "pattern": "orchestrator", "engine": "langgraph", "thread_id": a["thread_id"]}))
     assert b["plan"]["wallet"] == "google_pay" and b["plan"]["days"] == 7

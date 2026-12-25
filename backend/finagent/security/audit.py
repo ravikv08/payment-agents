@@ -10,6 +10,7 @@ import hashlib
 import json
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ class AuditLog:
         self.path = Path(path or SETTINGS.audit_log_path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._last = self._tail_hash()
+        self._checked: tuple[float, tuple[bool, int]] | None = None
 
     def _tail_hash(self) -> str:
         if not self.path.exists() or self.path.stat().st_size == 0:
@@ -48,7 +50,23 @@ class AuditLog:
     def tail(self, n: int = 50) -> list[dict]:
         if not self.path.exists():
             return []
-        return [json.loads(x) for x in self.path.read_text().splitlines()[-n:]]
+        with self.path.open() as f:
+            return [json.loads(x) for x in deque(f, maxlen=n)]
+
+    def status(self, max_age_s: float = 60.0) -> tuple[bool, int]:
+        """verify_chain, at most once a minute: it reads the whole file, and pages ask for it on every load."""
+        if self._checked is None or time.monotonic() - self._checked[0] > max_age_s:
+            self._checked = (time.monotonic(), verify_chain(self.path) if self.path.exists() else (True, 0))
+        return self._checked[1]
+
+    @property
+    def lost(self) -> int:
+        """Records that never reached the durable copy."""
+        return getattr(self.sink, "lost", 0)
+
+    def flush(self) -> None:
+        if hasattr(self.sink, "flush"):
+            self.sink.flush()
 
 
 def verify_chain(path: str | Path) -> tuple[bool, int]:
