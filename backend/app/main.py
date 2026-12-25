@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app import api_v1
+from finagent.security.principals import revoke_all
 from finagent.agents.investigator import investigate
 from finagent.agents.monitor import Monitor
 from finagent.agents.orchestrator import run_question
@@ -56,6 +57,7 @@ async def _startup() -> None:
 @app.on_event("shutdown")
 async def _shutdown() -> None:
     await api_v1.stop_runtime()
+    await asyncio.to_thread(revoke_all)
 
 
 class Ask(BaseModel):

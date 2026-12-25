@@ -9,25 +9,24 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import re
 import statistics
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
 import duckdb
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
+sys.path[:0] = [str(ROOT), str(Path(__file__).parent), str(Path(__file__).parents[1])]
 from finagent.config import SETTINGS  # noqa: E402
 from finagent.data.metrics import CATALOG  # noqa: E402
 from finagent.ontology import ENTITIES, RELATIONSHIPS  # noqa: E402
 from load_source import source_tables  # noqa: E402
 from questions import QUESTIONS  # noqa: E402
+from sql_match import matches  # noqa: E402
 
 MODEL = "databricks-gpt-oss-120b"
 SYSTEM = ("You write one DuckDB SELECT statement that answers the question, using only the tables given. Return only the SQL. "
@@ -62,31 +61,6 @@ def metrics_block() -> str:
     return "Metric definitions:\n" + "\n".join(
         f"- {k}: numerator {m.numerator}; denominator {m.denominator}; eligibility {m.eligibility}; source {m.source}"
         for k, m in CATALOG.items())
-
-
-def norm(v):
-    if isinstance(v, bool) or v is None:
-        return v
-    return float(v) if isinstance(v, (int, float, Decimal)) else str(v)
-
-
-def same(a, b, rel: float = 1e-6) -> bool:
-    """Numbers must agree to two decimals. The overall and card approval rates differ by only 0.08 points, so no looser."""
-    if isinstance(a, float) and isinstance(b, float):
-        return math.isclose(a, b, rel_tol=rel, abs_tol=6e-3)
-    return a == b
-
-
-def matches(ref: list[tuple], got: list[tuple], rel: float = 1e-6) -> bool:
-    """Every reference row is present (extra columns allowed); extra rows are allowed only when their numbers are all zero."""
-    left = [[norm(v) for v in r] for r in got]
-    for r in ref:
-        want = [norm(v) for v in r]
-        hit = next((g for g in left if all(any(same(w, x, rel) for x in g) for w in want)), None)
-        if hit is None:
-            return False
-        left.remove(hit)
-    return all(not any(isinstance(x, float) and x for x in g) for g in left)
 
 
 def run_sql(sql: str, seconds: float = 20.0) -> list[tuple]:
