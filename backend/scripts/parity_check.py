@@ -3,7 +3,8 @@
     FINAGENT_CATALOG=workspace FINAGENT_SCHEMA=finagent python scripts/parity_check.py
 
 Each backend runs in its own process (settings are read once at import). Answers are deterministic in stand-in
-mode, so any difference is a data or SQL-dialect difference, not model variance."""
+mode. Each side starts with an empty state store, because answers mention how many earlier findings are in memory; so any
+difference is a data or SQL-dialect difference."""
 from __future__ import annotations
 
 import asyncio
@@ -12,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,8 +42,10 @@ def main() -> int:
 
     res = {}
     for backend in ("local", "databricks"):
-        env = {**os.environ, "FINAGENT_DATA_BACKEND": backend}
-        p = subprocess.run([sys.executable, __file__, "--emit"], env=env, capture_output=True, text=True, cwd=ROOT)
+        with tempfile.TemporaryDirectory() as state:
+            env = {**os.environ, "FINAGENT_DATA_BACKEND": backend, "FINAGENT_SQLITE_PATH": str(Path(state) / "state.db")}
+            env.pop("FINAGENT_PG_DSN", None)
+            p = subprocess.run([sys.executable, __file__, "--emit"], env=env, capture_output=True, text=True, cwd=ROOT)
         line = next((ln for ln in p.stdout.splitlines() if ln.startswith("PARITY_JSON")), None)
         if line is None:
             print(p.stderr[-2000:])

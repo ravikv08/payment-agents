@@ -19,6 +19,7 @@ const NAV: [string, string, string?][] = [
   ["Agents", ""],
   ["/studio/", "Agent Studio"],
   ["/monitoring/", "Persistent Monitoring"],
+  ["/data-chat/", "Data Chat (Genie)"],
   ["/governance/", "Evaluations & Governance"],
   ["/market-context/", "Market Context"],
 ];

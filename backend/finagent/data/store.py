@@ -76,13 +76,13 @@ class DatabricksSQLStore:
     client never needs direct access to the workspace's storage bucket.
     """
 
-    def __init__(self, s: Settings, pool_size: int = 8):
+    def __init__(self, s: Settings, pool_size: int = 8, cfg: Any = None):
         import queue
 
         from databricks import sql as dbsql  # databricks-sql-connector
         from databricks.sdk.core import Config
 
-        cfg = Config()
+        cfg = cfg or Config()
         self._connect = lambda: dbsql.connect(
             server_hostname=cfg.host.replace("https://", ""), http_path=s.databricks_http_path,
             credentials_provider=lambda: cfg.authenticate, use_cloud_fetch=False,
@@ -148,6 +148,27 @@ class DatabricksSQLStore:
         return await asyncio.to_thread(self._run, sql, params, max_rows)
 
 
+class PerAgentStore:
+    """Routes each agent's queries through its own service principal, so Unity Catalog enforces AGENT_POLICY too.
+
+    The gateway calls for_agent() with the agent name from the verified token. query() is the app's own dashboard path
+    and uses the app identity; agents never reach it because an unknown agent raises instead of falling back."""
+
+    def __init__(self, app_store: Any, credentials: Any, make_store: Any):
+        self._app, self._creds, self._make = app_store, credentials, make_store
+        self._stores: dict[str, Any] = {}
+        self._lock = threading.Lock()
+
+    def for_agent(self, agent: str) -> Any:
+        with self._lock:
+            if agent not in self._stores:
+                self._stores[agent] = self._make(self._creds.config(agent))
+            return self._stores[agent]
+
+    async def query(self, sql: str, params: dict[str, Any], max_rows: int) -> list[dict[str, Any]]:
+        return await self._app.query(sql, params, max_rows)
+
+
 class UCAuditSink:
     """Ships audit records to an append-only Unity Catalog table on a background thread.
     Separate from the agents' read path; the app principal holds only MODIFY on this one table."""
@@ -194,5 +215,13 @@ def set_store(store: Any) -> None:
 def get_store(s: Settings = SETTINGS) -> DataStore:
     global _store
     if _store is None:
-        _store = DatabricksSQLStore(s) if s.data_backend == "databricks" else LocalDuckDBStore(s.local_db_path)
+        if s.data_backend != "databricks":
+            _store = LocalDuckDBStore(s.local_db_path)
+        elif s.agent_identity == "service_principal":
+            from finagent.security.principals import AgentCredentials
+
+            _store = PerAgentStore(DatabricksSQLStore(s), AgentCredentials(s.databricks_host),
+                                   lambda cfg: DatabricksSQLStore(s, pool_size=2, cfg=cfg))
+        else:
+            _store = DatabricksSQLStore(s)
     return _store

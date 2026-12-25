@@ -2,7 +2,8 @@
 -- Least-privilege Unity Catalog grants: one service principal per agent, SELECT on exactly the tables its
 -- tools declare. The app mints a short-lived token for that principal per run (OAuth M2M / token federation),
 -- so the platform enforces the same boundary as the app gateway. Parameters: :catalog, :schema.
--- Status: not yet applied. Tables are deployed (workspace.finagent); the per-agent service principals do not exist yet.
+-- Applied by backend/scripts/provision_identities.py through the Unity Catalog API. Principals are shown by display
+-- name; Unity Catalog needs the application id in its place, which the provisioner looks up.
 
 USE CATALOG IDENTIFIER(:catalog);
 
@@ -95,8 +96,19 @@ GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_settlement
 GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_txn_hourly') TO `finagent-monitor-sp`;
 GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.transactions') TO `finagent-monitor-sp`;
 
+-- Data Chat (Genie) runs model-written SQL for people, apart from the agents. This grant is its hard boundary.
+GRANT USE CATALOG ON CATALOG IDENTIFIER(:catalog) TO `finagent-genie-sp`;
+GRANT USE SCHEMA ON SCHEMA IDENTIFIER(:catalog || '.' || :schema) TO `finagent-genie-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_auth_latency_hourly') TO `finagent-genie-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_chargeback_daily') TO `finagent-genie-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_settlement_daily') TO `finagent-genie-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.gold_txn_hourly') TO `finagent-genie-sp`;
+GRANT SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.merchants') TO `finagent-genie-sp`;
+
 -- Nobody on the agent path is granted bronze_*, cards, anomaly_labels or eval_ground_truth.
 -- The app principal writes operational tables only, never business tables.
+GRANT USE CATALOG ON CATALOG IDENTIFIER(:catalog) TO `finagent-app-sp`;
+GRANT USE SCHEMA ON SCHEMA IDENTIFIER(:catalog || '.' || :schema) TO `finagent-app-sp`;
 GRANT MODIFY, SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.agent_runs') TO `finagent-app-sp`;
 GRANT MODIFY, SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.agent_findings') TO `finagent-app-sp`;
 GRANT MODIFY, SELECT ON TABLE IDENTIFIER(:catalog || '.' || :schema || '.evaluation_results') TO `finagent-app-sp`;

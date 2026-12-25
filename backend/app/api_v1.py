@@ -22,6 +22,9 @@ from finagent.agents.monitor import Monitor
 from finagent.alerts import investigation_request, list_alerts
 from finagent.briefing import daily_briefing
 from finagent.config import SETTINGS
+from finagent.genie import EXAMPLES as genie_examples
+from finagent.genie import LANE_LABEL, GenieChat, GenieUnavailable
+from finagent.security.audit import get_audit
 
 router = APIRouter(prefix="/api/v1")
 Period = Literal["24h", "7d", "30d"]
@@ -289,6 +292,65 @@ class ScenarioIn(BaseModel):
     type: Literal["processor_outage", "network_outage", "fraud_spike", "merchant_incident", "settlement_discrepancy"]
     target: str | None = Field(default=None, pattern=r"^(PRC\d{2}|M\d{4}|visa|mastercard|amex|discover)$")
     hours: float = Field(default=3.0, ge=0.5, le=24)
+
+
+class ChatIn(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    conversation_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+
+
+class Chat:
+    client: GenieChat | None = None
+    owner: dict[str, str] = {}  # conversation id -> user, so one user cannot read or continue another's conversation
+
+    @classmethod
+    def get(cls) -> GenieChat:
+        if cls.client is None:
+            cls.client = GenieChat.from_settings()
+        return cls.client
+
+
+async def _genie(fn, *args):
+    try:
+        client = await asyncio.to_thread(Chat.get)
+        return await asyncio.to_thread(fn, client, *args)
+    except GenieUnavailable as e:
+        raise HTTPException(503, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    except Exception as e:  # noqa: BLE001 - the SDK's message can carry workspace details, so only its type is returned
+        raise HTTPException(502, f"Genie did not answer ({type(e).__name__}). The SQL warehouse may be stopped.") from e
+
+
+@router.get("/data-chat")
+async def data_chat_info() -> dict:
+    return {"configured": bool(os.environ.get("FINAGENT_GENIE_SPACE_ID", "").strip()), "label": LANE_LABEL,
+            "examples": [q for q, _ in genie_examples]}
+
+
+@router.post("/data-chat")
+async def data_chat_send(body: ChatIn, req: Request) -> dict:
+    user = _user(req)
+    if body.conversation_id and Chat.owner.get(body.conversation_id) != user:
+        raise HTTPException(404, "conversation not found")
+    out = await _genie(GenieChat.send, body.question, body.conversation_id)
+    if len(Chat.owner) > 5000:
+        Chat.owner.clear()
+    Chat.owner[out["conversation_id"]] = user
+    get_audit().write("genie_question", user=user, question=body.question, **out)
+    return out
+
+
+@router.get("/data-chat/{conversation_id}/{message_id}")
+async def data_chat_poll(conversation_id: str, message_id: str, req: Request) -> dict:
+    user = _user(req)
+    if Chat.owner.get(conversation_id) != user:
+        raise HTTPException(404, "conversation not found")
+    out = await _genie(GenieChat.poll, conversation_id, message_id)
+    if out["done"]:
+        get_audit().write("genie_answer", user=user, conversation_id=conversation_id, message_id=message_id,
+                          status=out["status"], sql=[p["sql"] for p in out.get("parts", []) if p["kind"] == "query"])
+    return out
 
 
 @router.get("/live/state")
