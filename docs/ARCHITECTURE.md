@@ -105,8 +105,9 @@ In short:
 
 ## Key decisions
 
-1. **Custom state machine over LangGraph.** The graph is small, and we need checkpoint semantics we can test
-   (restart recovery, idempotent node replays). `runtime/graph.py` is ~70 lines. Revisit if graph complexity grows.
+1. **Custom state machine by default, LangGraph as an option.** The graph is small, and we need checkpoint semantics we can test
+   (restart recovery, idempotent node replays). `runtime/graph.py` is ~70 lines. LangGraph is a switchable second engine that adds follow-up questions; both give
+   the same answers (docs/LANGGRAPH.md).
 2. **Single schema with table-level grants (Phase 1).** Bronze, silver and gold live in one UC schema so local and
    Databricks SQL are identical. Agent principals are granted silver/gold tables only. Phase 4 option: split bronze
    into its own schema for defence in depth.

@@ -65,6 +65,8 @@ class Ask(BaseModel):
     slow_motion: float = Field(default=0.0, ge=0.0, le=5.0)
     pattern: Literal["single", "orchestrator", "investigator"] = "single"
     alert_id: str | None = Field(default=None, max_length=200)
+    engine: Literal["custom", "langgraph"] | None = None  # orchestrator only; default FINAGENT_ORCHESTRATOR
+    thread_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{12}$")  # continue a LangGraph conversation
 
 
 def _user(req: Request) -> str:
@@ -81,7 +83,8 @@ async def classic() -> FileResponse:
 @app.get("/api/health")
 async def health() -> dict:
     return {"ok": True, "llm": SETTINGS.resolved_llm, "data_backend": SETTINGS.data_backend,
-            "agent_identity": SETTINGS.agent_identity, "ontology": SETTINGS.ontology, "tracing": await asyncio.to_thread(tracing.status),
+            "agent_identity": SETTINGS.agent_identity, "ontology": SETTINGS.ontology, "orchestrator": SETTINGS.orchestrator,
+            "tracing": await asyncio.to_thread(tracing.status),
             "mode_label": ("LOCAL MODE: DuckDB + deterministic stand-in (no live Databricks or Claude calls)"
                            if SETTINGS.resolved_llm == "standin" and SETTINGS.data_backend == "local" else
                            f"data={SETTINGS.data_backend}, llm={SETTINGS.resolved_llm}")}
@@ -112,8 +115,10 @@ async def ask(body: Ask, req: Request) -> StreamingResponse:
                 day = re.search(r"\b(20\d\d-\d\d-\d\d)\b", body.question)
                 await investigate(body.question, day=day.group(1) if day else None, emitter=em, user=user)
             else:
-                fn = run_single if body.pattern == "single" else run_question
-                await fn(body.question, em, user=user)
+                if body.pattern == "single":
+                    await run_single(body.question, em, user=user)
+                else:
+                    await run_question(body.question, em, user=user, engine=body.engine, thread_id=body.thread_id)
         except asyncio.CancelledError:
             await em.emit("error", message="run cancelled")
         except Exception as e:  # noqa: BLE001

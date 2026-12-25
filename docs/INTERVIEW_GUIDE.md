@@ -21,7 +21,9 @@ than shorter results saved on 30-day plans. docs/TOOL_DESIGN.md has the numbers 
 **Correlation vs causation?** The agent tests competing hypotheses and only calls a cause "supported" when an
 independent record corroborates it. Demo 2 shows the agent declining to overclaim.
 
-**Why a custom state machine, not LangGraph?** Small graph, and checkpoint/restart semantics we can test directly.
+**Why a custom state machine, not LangGraph?** The graph is small and its restart behaviour is easy to test. LangGraph is a
+switchable second engine: same answers on 12 of 12 questions, about 30 ms more per run, and saved conversations for
+follow-up questions (docs/LANGGRAPH.md).
 
 **Did multi-agent beat single-agent?** Only after a change the benchmark forced. First run: multi-agent won on breadth
 (fraud, disputes) but lost on root cause, because its Transactions specialist could not drill down. Giving it the

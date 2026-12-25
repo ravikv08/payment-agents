@@ -1,4 +1,4 @@
-"""Minimal durable DAG state machine (chosen over LangGraph: fewer moving parts, explicit control for audit).
+"""Minimal durable DAG state machine (the default engine; agents/langgraph_engine.py is the LangGraph option).
 
 - Nodes declare dependencies; every node whose deps are satisfied runs concurrently (asyncio).
 - A node may return SKIP to mark itself skipped; downstream nodes still run if their other deps are met.

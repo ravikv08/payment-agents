@@ -1,0 +1,210 @@
+{
+ "mode": "standin",
+ "data": "local",
+ "date": "2026-12-25",
+ "repeats": 5,
+ "simulated_tool_latency_ms": 0,
+ "rows": [
+  {
+   "question": "Full business health report for the last 30 days",
+   "agents": [
+    "transactions",
+    "fraud",
+    "chargeback",
+    "settlement",
+    "compliance",
+    "network",
+    "revenue",
+    "graph",
+    "data_analysis"
+   ],
+   "differences": [],
+   "same_tool_calls": true,
+   "median_ms": {
+    "custom": 2068.0,
+    "langgraph": 2112.9
+   },
+   "state_kb": {
+    "langgraph": 416,
+    "custom": 328
+   }
+  },
+  {
+   "question": "Give me a full end-to-end Apple Wallet health report for the last 7 days",
+   "agents": [
+    "transactions",
+    "fraud",
+    "chargeback",
+    "data_analysis"
+   ],
+   "differences": [],
+   "same_tool_calls": true,
+   "median_ms": {
+    "custom": 2052.2,
+    "langgraph": 2082.3
+   },
+   "state_kb": {
+    "langgraph": 288,
+    "custom": 184
+   }
+  },
+  {
+   "question": "How is fraud performing?",
+   "agents": [
+    "fraud"
+   ],
+   "differences": [],
+   "same_tool_calls": true,
+   "median_ms": {
+    "custom": 2030.4,
+    "langgraph": 2059.4
+   },
+   "state_kb": {
+    "langgraph": 152,
+    "custom": 80
+   }
+  },
+  {
+   "question": "How are Visa and Mastercard performing?",
+   "agents": [
+    "network"
+   ],
+   "differences": [],
+   "same_tool_calls": true,
+   "median_ms": {
+    "custom": 46.9,
+    "langgraph": 74.6
+   },
+   "state_kb": {
+    "langgraph": 152,
+    "custom": 80
+   }
+  },
+  {
+   "question": "Which merchants are least profitable?",
+   "agents": [
+    "revenue"
+   ],
+   "differences": [],
+   "same_tool_calls": true,
+   "median_ms": {
+    "custom": 67.2,
+    "langgraph": 102.8
+   },
+   "state_kb": {
+    "langgraph": 152,
+    "custom": 80
+   }
+  },
+  {
+   "question": "Why did the approval rate drop on 2026-12-14?",
+   "agents": [
+    "investigator"
+   ],
+   "differences": [],
+   "same_tool_calls": true,
+   "median_ms": {
+    "custom": 94.8,
+    "langgraph": 115.9
+   },
+   "state_kb": {
+    "langgraph": 156,
+    "custom": 84
+   }
+  },
+  {
+   "question": "Show transaction volume and top merchants",
+   "agents": [
+    "transactions"
+   ],
+   "differences": [],
+   "same_tool_calls": true,
+   "median_ms": {
+    "custom": 69.2,
+    "langgraph": 93.0
+   },
+   "state_kb": {
+    "langgraph": 196,
+    "custom": 96
+   }
+  },
+  {
+   "question": "Are any senders sharing the same cards?",
+   "agents": [
+    "graph"
+   ],
+   "differences": [],
+   "same_tool_calls": true,
+   "median_ms": {
+    "custom": 60.5,
+    "langgraph": 85.4
+   },
+   "state_kb": {
+    "langgraph": 128,
+    "custom": 72
+   }
+  },
+  {
+   "question": "What did incident INC-2041 affect?",
+   "agents": [
+    "graph"
+   ],
+   "differences": [],
+   "same_tool_calls": true,
+   "median_ms": {
+    "custom": 43.6,
+    "langgraph": 72.9
+   },
+   "state_kb": {
+    "langgraph": 132,
+    "custom": 72
+   }
+  },
+  {
+   "question": "Are there settlement reconciliation breaks?",
+   "agents": [
+    "settlement"
+   ],
+   "differences": [],
+   "same_tool_calls": true,
+   "median_ms": {
+    "custom": 29.5,
+    "langgraph": 59.6
+   },
+   "state_kb": {
+    "langgraph": 132,
+    "custom": 72
+   }
+  },
+  {
+   "question": "Any AML structuring or sanctions screening hits?",
+   "agents": [
+    "compliance"
+   ],
+   "differences": [],
+   "same_tool_calls": true,
+   "median_ms": {
+    "custom": 32.0,
+    "langgraph": 57.3
+   },
+   "state_kb": {
+    "langgraph": 128,
+    "custom": 72
+   }
+  },
+  {
+   "question": "What is the weather in Paris?",
+   "agents": [],
+   "differences": [],
+   "same_tool_calls": true,
+   "median_ms": {
+    "custom": 0,
+    "langgraph": 0
+   },
+   "state_kb": {
+    "langgraph": 76,
+    "custom": 56
+   }
+  }
+ ]
+}

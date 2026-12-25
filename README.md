@@ -22,6 +22,7 @@ for a **hypothetical** push-to-card / account-to-account / card-issuing processo
 | Spark foundation job + bundle | Written, **not yet run** | `databricks.yml`, `databricks/jobs/` |
 | Claude mode | Implemented, **not yet run** with a key | `backend/finagent/llm.py` |
 | Multi-agent orchestrator (Phase 2) | Done, local | 6 specialists + report on a checkpointed dependency graph; durable tasks with idempotency, timeout, retry, cancellation, restart recovery |
+| LangGraph engine (optional) | Done, local; same answers as the built-in engine, plus follow-up questions | `FINAGENT_ORCHESTRATOR=langgraph`, docs/LANGGRAPH.md |
 | Single vs multi-agent benchmark | Done, local | `python -m evals.benchmark`; results in docs/EVALUATION.md |
 | Recursive root-cause investigator (Phase 3) | Done, local | depth ≤ 3, budgets, repeated-query detection, evidence tree; finds PRC02 (corroborated) and Apple Pay → ISS06 (hypothesis) |
 | Persistent monitor (Phase 3) | Done, local | dedup alerts, pause/resume, restart recovery (`kill -9` tested); recall 3/3 in-scope labels on a 14-day replay |

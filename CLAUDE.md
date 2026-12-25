@@ -19,6 +19,8 @@ Requirements baseline: the FinAgent Intelligence PRD (summarised in docs/IMPLEME
 - `make tool-eval` tool-use eval (offline; `cd backend && python -m evals.tool_eval --claude` runs it with Claude, billed)
 - `make dbx-identities` / `dbx-trace` / `dbx-genie` Databricks principals and grants, trace check, Data Chat space
 - `make ontology-compare` curated vs NVIDIA Auto Ontology (docs/ONTOLOGY_COMPARISON.md); `FINAGENT_ONTOLOGY=nvidia` switches planner context
+- `FINAGENT_ORCHESTRATOR=langgraph` switches the orchestrator engine (docs/LANGGRAPH.md). Both engines share the stages in
+  `OrchestratorRun`: change behaviour there, never in one engine. `python scripts/compare_orchestrators.py` checks they agree
 - `make docs` regenerate docs/DATA_MODEL.md from code after changing schema, metrics or anomalies
 
 ## Conventions
