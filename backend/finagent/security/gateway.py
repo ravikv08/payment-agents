@@ -153,7 +153,10 @@ class ToolGateway:
             tool = TOOLS[tool_name]
             validate_args(tool.input_schema, args, tool.example_args())
             bb = {k: scope.blackboard.get(k, {}) for k in AGENT_POLICY[agent]["blackboard"]}
-            ctx = ToolContext(self.s, self.store, tool.tables, bb, scope.anchor)
+            store = self.store
+            if hasattr(store, "for_agent"):  # opens OAuth on first use, so off the event loop
+                store = await asyncio.to_thread(store.for_agent, agent)
+            ctx = ToolContext(self.s, store, tool.tables, bb, scope.anchor)
             if self.s.sim_tool_latency_ms:
                 await asyncio.sleep(self.s.sim_tool_latency_ms / 1000)
             raw = await asyncio.wait_for(tool.fn(ctx, args), timeout=60)

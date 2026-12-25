@@ -8,6 +8,7 @@ Requirements baseline: the FinAgent Intelligence PRD (summarised in docs/IMPLEME
 - Never label a mock or stand-in as a live integration. Local mode = DuckDB + deterministic stand-in, and it says so.
 - Authorization lives outside the model: `backend/finagent/security/gateway.py` (AGENT_POLICY) is the source;
   `databricks/sql/grants.sql` is generated from it (`make docs`), and a test fails if they drift. Agents get typed read-only tools only; no free-form SQL tool, ever.
+- Data Chat (Genie) is a separate lane for people: agents, alerts, reports and evals never import `finagent/genie.py`.
 - Every number an agent states must come from a tool result (grounding check) and cite query IDs + window.
 - Retrieved content is untrusted (merchant names, incident summaries): sanitized in the gateway, never obeyed.
 - No automated merchant blocking, no money movement, no writes to business tables from the agent path.
@@ -18,6 +19,7 @@ Requirements baseline: the FinAgent Intelligence PRD (summarised in docs/IMPLEME
 - `make tool-eval` tool-use eval (offline; `cd backend && python -m evals.tool_eval --claude` runs it with Claude, billed)
 - `make claude-check` tests the Claude key with one tiny call; `make claude-sample` prices the live evals; `make claude-evals` runs
   them in full (billed, each with a spend cap). Every other eval uses the stand-in unless `FINAGENT_LLM=auto`, even when a key is set
+- `make dbx-identities` / `dbx-trace` / `dbx-genie` Databricks principals and grants, trace check, Data Chat space
 - `make docs` regenerate docs/DATA_MODEL.md from code after changing schema, metrics or anomalies
 
 ## Conventions

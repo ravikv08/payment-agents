@@ -8,7 +8,7 @@ platform, outside the LLM. Status column: what is implemented and tested today v
 | Authenticate every request | Databricks Apps injects the signed-in identity (`X-Forwarded-Email`); locally a fixed `local-user` | Implemented (local); Apps path untested until deploy |
 | Per-agent, per-run scoped credentials | `security/identity.py`: HMAC token = agent + run_id + tool list + 300 s expiry | Tested (expiry, signature, run binding) |
 | Authorization outside the LLM | `security/gateway.py` AGENT_POLICY (static) AND token scope; both must allow | Tested (cross-agent and forged-scope denials) |
-| Least privilege on the platform | `databricks/sql/grants.sql`, generated from AGENT_POLICY (drift test): one service principal per agent, table-level SELECT only | Generated and tested for drift; not yet applied to a workspace |
+| Least privilege on the platform | `databricks/sql/grants.sql`, generated from AGENT_POLICY (drift test): one service principal per agent, table-level SELECT only | Applied 2026-12-24; signing in as each of 15 agents shows exactly its policy's tables, and on the warehouse allowed reads work while `cards` and `bronze_transactions` are denied (15/15). Used at run time when `FINAGENT_AGENT_IDENTITY=service_principal` |
 | Table allowlists | Each tool declares tables; only those names resolve into its SQL template | Tested (single agent cannot reach chargebacks, settlements, compliance) |
 | Parameterised SQL, no free-form SQL | All tools are fixed templates with bound params; args validated (enum, pattern, maxItems, no extra keys) | Tested (injection strings rejected) |
 | Row limits, timeouts, call budgets | 200 rows/tool (configurable), 60 s per call, 10 calls per agent per run | Tested (budget) |

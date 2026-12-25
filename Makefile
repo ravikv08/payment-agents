@@ -58,3 +58,14 @@ dbx-monitor:
 	cd backend && $(DBX) FINAGENT_TRACING=0 $(PY) -m evals.monitor_eval --days 7
 dbx-run:
 	cd backend && $(DBX) $(PY) -m uvicorn app.main:app --port 8000
+.PHONY: dbx-identities dbx-identities-verify dbx-trace dbx-genie dbx-genie-ask
+dbx-identities:
+	cd backend && $(PY) scripts/provision_identities.py --apply --catalog $(CATALOG) --schema $(SCHEMA)
+dbx-identities-verify:
+	cd backend && $(DBX) $(PY) scripts/verify_identities.py --sql
+dbx-trace:
+	cd backend && MLFLOW_TRACKING_URI=databricks $(PY) scripts/trace_check.py
+dbx-genie:
+	cd backend && $(PY) scripts/deploy_genie.py --apply --catalog $(CATALOG) --schema $(SCHEMA)
+dbx-genie-ask:
+	cd backend && $(PY) scripts/deploy_genie.py --ask --catalog $(CATALOG) --schema $(SCHEMA)

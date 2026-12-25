@@ -62,11 +62,12 @@ rule is the fix if replays matter (live monitoring runs one tick per hour, about
 
 - **Hard boundaries still in force:** typed tools only, no model-written SQL; the store rejects write statements on
   the agent path; retrieved text is sanitised (the planted injection merchant is still redacted on the warehouse).
-- **Not yet in force on the platform:** the runs used the workspace owner's personal access token, so Unity Catalog
-  saw one powerful user, not one least-privilege service principal per agent. `databricks/sql/grants.sql` (generated
-  from `AGENT_POLICY`) names the per-agent principals but has **not been applied**: those principals do not exist in
-  the workspace yet. Until they do, platform-side least privilege is a design, and the in-app gateway is the only
-  enforcement. Next step: create the service principals, apply the grants, and run the agents with OAuth M2M.
+- **In force since 2026-12-24: one service principal per agent.** `scripts/provision_identities.py` created 16 principals
+  (15 agents and the app) and applied the grants generated from `AGENT_POLICY`. `scripts/verify_identities.py` then signed
+  in as each agent: 15 of 15 see exactly the tables their tools declare. That is a metadata check. The matching `SELECT`
+  checks (one allowed, two forbidden per agent, `make dbx-identities-verify`) still need a running warehouse.
+- **Runs use those principals only with `FINAGENT_AGENT_IDENTITY=service_principal`.** The default is still `shared`, where
+  every agent queries as the app identity. The 2026-12-17 measurements above were made that way, with the owner's token.
 - The token lives only in the cloud environment's variables. It is never written to the repo, logs or docs.
 
 ## Run it from a Mac
@@ -89,10 +90,41 @@ FINAGENT_TOKEN_SECRET=$(python3 -c "import secrets; print(secrets.token_hex(32))
 `read -s` keeps the token out of shell history and off screen. `make dbx-run` serves the Command Center on
 http://localhost:8000 with every query going to the warehouse.
 
+## Per-agent identities
+
+```
+make dbx-identities          # create principals, make grants equal the policy (safe to re-run, removes extra grants)
+make dbx-identities-verify   # sign in as each agent; allowed SELECT works, forbidden SELECT is denied
+```
+
+Unity Catalog identifies a service principal by application id, so `grants.sql` (which shows display names) is for reading;
+the provisioner applies the same plan through the API and needs no warehouse. With `FINAGENT_AGENT_IDENTITY=service_principal`
+the gateway picks the connection from the agent name in the verified token. Credentials come from
+`FINAGENT_SP_<AGENT>_CLIENT_ID` / `_CLIENT_SECRET`. For a demo, `FINAGENT_SP_MINT=1` lets an admin identity mint one-hour
+secrets that stay in memory and are deleted at exit; the app process then holds admin rights, so do not use it in production.
+An agent without a principal is refused, never run as the app.
+
+Measured on the warehouse 2026-12-24 (stand-in planner): every allowed read works and `cards` and `bronze_transactions` are
+denied for 15 of 15 agents. With each agent on its own principal the acceptance suite scores 126/136 and 41/41 fact answers
+match local mode word for word. The default stays `shared`, because `service_principal` needs a stored secret per agent.
+
+## MLflow tracing on Databricks
+
+`MLFLOW_TRACKING_URI=databricks` sends every run to `/Shared/finagent-poc`. Measured 2026-12-24 with `make dbx-trace` (stand-in
+planner, local data): the single agent's trace came back with 10 spans and the orchestrator's with 41. Each trace is tagged
+with the planner, data backend and identity mode. `/api/health` reports whether tracing works and, if not, why. The network
+allowlist needs the workspace's storage host (`us-east-2.storage.cloud.databricks.com` here) as well as the workspace host.
+
+## Data Chat (Genie)
+
+A separate page where people ask questions in plain English and Genie writes the SQL. Agents, alerts, reports and evals never
+use it (tested), and every answer shows its SQL and a label. Its hard boundary is its own principal, `finagent-genie-sp`, with
+`SELECT` on four gold aggregates and `merchants`. **Built and tested against a fake client; the space and its principal are not
+created yet, and no Genie answer has been measured.** To deploy: `make dbx-identities`, `make dbx-genie`, set
+`FINAGENT_GENIE_SPACE_ID`, then `make dbx-genie-ask`, which compares Genie's answers with reference SQL.
+
 ## Not done yet
 
-- Claude planner (needs `ANTHROPIC_API_KEY` or a Databricks AI Gateway endpoint): routing paraphrases and abstention
-  are the cases it should move.
-- Per-agent service principals + applied grants (above).
-- Databricks App deployment, bundle deploy of the Spark jobs, MLflow experiment on Databricks, Genie as a separate,
-  labelled user search lane, managed MCP.
+- Genie space, its principal and measured Genie answers.
+- Claude planner measurements (routing paraphrases and abstention are the cases it should move).
+- Databricks App deployment, bundle deploy of the Spark jobs, managed MCP.

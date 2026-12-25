@@ -19,6 +19,7 @@ dependencies = [
 databricks = ["databricks-sql-connector>=4.0", "databricks-sdk>=0.40"]
 dev = ["pytest>=8", "playwright>=1.45"]
 graph = ["neo4j>=5.20"]
+tracing = ["mlflow>=3.4"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
