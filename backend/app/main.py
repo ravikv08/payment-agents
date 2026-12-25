@@ -7,23 +7,34 @@ GET  /api/runs/{run_id}/events         -> recorded event log (replay; never re-e
 POST /api/runs/{run_id}/cancel         -> cancel an in-flight run (tasks marked cancelled)
 POST /api/runs/{run_id}/resume         -> resume an interrupted orchestrator run from its last checkpoint (SSE)
 GET  /api/examples                                          -> example prompts
-GET  /api/audit?n=50                                        -> recent audit records (metadata only)
-GET  /api/health
+GET  /api/audit?n=50                                        -> your audit records (operators: everyone's)
+GET  /api/health                                            -> the process is up
+GET  /api/ready                                             -> it can answer questions (503 when it cannot)
+GET  /api/metrics                                           -> Prometheus text (operators)
+
+Runs belong to the user who started them; app/platform.py holds the access rules, limits, headers and logging.
 """
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import re
 import uuid
-from typing import Literal
+from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
 from app import api_v1
+from app.platform import (AUDIT_LOST, CAPACITY, OperatorUser, Question, RequestLog, User, is_operator, measured, operator,
+                          run_access, user, visible_audit)
 from finagent.security.principals import revoke_all
 from finagent.agents.investigator import investigate
 from finagent.agents.monitor import Monitor
@@ -31,11 +42,15 @@ from finagent.agents.orchestrator import run_question
 from finagent.agents.single import run_single
 from finagent import tracing
 from finagent.config import SETTINGS
+from finagent.data.store import get_store
+from finagent.errors import UserError, public
 from finagent.events import Emitter
 from finagent.runtime.checkpoints import get_checkpoints
-from finagent.runtime.tasks import TaskStore
-from finagent.security.audit import get_audit, verify_chain
+from finagent.runtime.tasks import TaskStore, public_task
+from finagent.security.audit import get_audit
 
+RunId = Annotated[str, PathParam(pattern=r"^[0-9a-f]{12}$")]
+MonitorId = Annotated[str, PathParam(pattern=r"^[\w-]{1,40}$")]
 STATIC = Path(__file__).parent / "static"
 EXAMPLES = [
     "Give me a full end-to-end Apple Wallet health report for the last 7 days",
@@ -45,33 +60,35 @@ EXAMPLES = [
 ]
 
 SETTINGS.check_production_safety()
-app = FastAPI(title="FinAgent Intelligence", version="0.4.0")
-app.include_router(api_v1.router)
 
 
-@app.on_event("startup")
-async def _startup() -> None:
-    asyncio.get_event_loop().create_task(api_v1.start_runtime())
-
-
-@app.on_event("shutdown")
-async def _shutdown() -> None:
+@contextlib.asynccontextmanager
+async def lifespan(_: FastAPI):
+    # Queries run in this pool. Python's default (CPU count + 4) is too small for work that mostly waits on a warehouse.
+    asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=32, thread_name_prefix="finagent"))
+    warm = asyncio.create_task(api_v1.start_runtime())
+    yield
+    warm.cancel()
+    for t in list(LIVE.values()):  # cancelled runs save their state, so they can be resumed after a restart
+        t.cancel()
+    await asyncio.gather(*LIVE.values(), return_exceptions=True)
     await api_v1.stop_runtime()
+    await asyncio.to_thread(get_audit().flush)
     await asyncio.to_thread(revoke_all)
 
 
+app = FastAPI(title="FinAgent Intelligence", version="0.5.0", lifespan=lifespan)
+app.include_router(api_v1.router, dependencies=[Depends(user)])
+app.add_middleware(RequestLog)
+
+
 class Ask(BaseModel):
-    question: str = Field(min_length=1, max_length=2000)
+    question: Question
     slow_motion: float = Field(default=0.0, ge=0.0, le=5.0)
     pattern: Literal["single", "orchestrator", "investigator"] = "single"
     alert_id: str | None = Field(default=None, max_length=200)
     engine: Literal["custom", "langgraph"] | None = None  # orchestrator only; default FINAGENT_ORCHESTRATOR
     thread_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{12}$")  # continue a LangGraph conversation
-
-
-def _user(req: Request) -> str:
-    # Databricks Apps injects the signed-in user's identity; locally we fall back to a fixed id.
-    return req.headers.get("x-forwarded-email") or req.headers.get("x-forwarded-user") or "local-user"
 
 
 @app.get("/classic")
@@ -95,83 +112,133 @@ async def examples() -> list[str]:
     return EXAMPLES
 
 
+@app.get("/api/ready")
+async def ready() -> JSONResponse:
+    """Can this server answer questions? 503 when the data or the run state cannot be reached. `degraded` lists what works
+    around a problem that someone should look at. /api/health only says that the process is up."""
+    async def check(fn) -> str:
+        try:
+            await asyncio.wait_for(fn(), 10)
+            return "ok"
+        except Exception as e:  # noqa: BLE001 - reported by type; the details go to the log
+            return public(e, "readiness check")
+
+    checks = {"data": await check(lambda: get_store().query("SELECT 1 AS ok", {}, 1)),
+              "run_state": await check(lambda: asyncio.to_thread(get_checkpoints().list_runs, 1))}
+    degraded = [what for what, bad in (("alert monitor failed to start", api_v1.Runtime.monitor_error),
+                                       ("audit records are not reaching the durable table", get_audit().lost)) if bad]
+    ok = all(v == "ok" for v in checks.values())
+    return JSONResponse({"ready": ok, "checks": checks, "degraded": degraded}, status_code=200 if ok else 503)
+
+
+@app.get("/api/metrics", dependencies=[Depends(operator)])
+async def metrics() -> Response:
+    AUDIT_LOST.set(get_audit().lost)
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
 @app.get("/api/audit")
-async def audit(n: int = 50) -> JSONResponse:
-    a = get_audit()
-    ok, count = verify_chain(a.path) if a.path.exists() else (True, 0)
-    return JSONResponse({"chain_valid": ok, "records_checked": count, "records": a.tail(min(n, 500))})
+async def audit(who: User, n: int = Query(default=50, ge=1, le=500)) -> dict:
+    ok, count = await asyncio.to_thread(get_audit().status)
+    return {"chain_valid": ok, "records_checked": count, "records": await asyncio.to_thread(visible_audit, who, n)}
 
 
-@app.post("/api/ask")
-async def ask(body: Ask, req: Request) -> StreamingResponse:
-    em = Emitter(uuid.uuid4().hex[:12], body.slow_motion, persist=True)
-    user = _user(req)
+# --------------------------------------------------------------------------- agent runs
+LIVE: dict[str, asyncio.Task] = {}
+
+
+def _stream(em: Emitter, who: str, pattern: str, work: Callable[[], Awaitable[object]]) -> StreamingResponse:
+    """Run `work` under the capacity and time limits and stream its events. The caller has already checked access."""
+    CAPACITY.take(who)
 
     async def runner() -> None:
-        try:
-            if body.alert_id:  # launched from an alert: link the run so its findings become the alert's evidence
-                Monitor(api_v1.OPS).link_run(body.alert_id, em.run_id, user)
-            if body.pattern == "investigator":
-                day = re.search(r"\b(20\d\d-\d\d-\d\d)\b", body.question)
-                await investigate(body.question, day=day.group(1) if day else None, emitter=em, user=user)
-            else:
-                if body.pattern == "single":
-                    await run_single(body.question, em, user=user)
-                else:
-                    await run_question(body.question, em, user=user, engine=body.engine, thread_id=body.thread_id)
-        except asyncio.CancelledError:
-            await em.emit("error", message="run cancelled")
-        except Exception as e:  # noqa: BLE001
-            await em.emit("error", message=f"{type(e).__name__}: {e}")
-        finally:
-            await em.close()
+        with measured(pattern) as m:
+            try:
+                async with asyncio.timeout(SETTINGS.run_timeout_s + 60 * em.slow_motion):
+                    await work()
+                m["outcome"] = "ok"
+            except asyncio.CancelledError:
+                m["outcome"] = "cancelled"
+                await em.emit("error", message="run cancelled")
+            except TimeoutError:
+                m["outcome"] = "timed_out"
+                await em.emit("error", message=f"The run was stopped after {SETTINGS.run_timeout_s:.0f} seconds. Try a shorter period "
+                                               f"or a narrower question. Reference: {em.run_id}")
+            except UserError as e:
+                m["outcome"] = "rejected"
+                await em.emit("error", message=str(e))
+            except Exception as e:  # noqa: BLE001 - logged in full under the run id; the user gets the reference
+                await em.emit("error", message=f"The run failed ({public(e, f'run {em.run_id}')}). Reference: {em.run_id}")
+            finally:
+                info = get_checkpoints().run_info(em.run_id) if m["outcome"] != "ok" else None
+                if info and info["status"] == "running":  # a run that has ended must not look alive
+                    get_checkpoints().finish(em.run_id, "cancelled" if m["outcome"] == "cancelled" else "failed")
+                await em.close()
+
+    task = asyncio.create_task(runner())
+    LIVE[em.run_id] = task
+
+    def done(_: asyncio.Task) -> None:  # a callback also runs when the task is cancelled before its first step
+        CAPACITY.give(who)
+        LIVE.pop(em.run_id, None)
+        em.queue.put_nowait(None)
+    task.add_done_callback(done)
 
     async def stream():
-        task = asyncio.create_task(runner())
-        LIVE[em.run_id] = task
         try:
-            while True:
-                ev = await em.queue.get()
-                if ev is None:
-                    break
+            while (ev := await em.queue.get()) is not None:
                 yield f"data: {json.dumps(ev, default=str)}\n\n"
         finally:
-            LIVE.pop(em.run_id, None)
-            if not task.done():
-                task.cancel()
+            task.cancel()  # the reader has gone; no effect on a finished run
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
-LIVE: dict[str, asyncio.Task] = {}
+@app.post("/api/ask")
+async def ask(body: Ask, who: User) -> StreamingResponse:
+    em = Emitter(uuid.uuid4().hex[:12], body.slow_motion, persist=True)
+
+    async def work() -> None:
+        get_checkpoints().set_owner(em.run_id, who, shared=bool(body.alert_id))
+        if body.alert_id:  # launched from an alert: link the run so its findings become the alert's evidence
+            Monitor(api_v1.OPS).link_run(body.alert_id, em.run_id, who)
+        if body.pattern == "investigator":
+            day = re.search(r"\b(20\d\d-\d\d-\d\d)\b", body.question)
+            await investigate(body.question, day=day.group(1) if day else None, emitter=em, user=who)
+        elif body.pattern == "single":
+            await run_single(body.question, em, user=who)
+        else:
+            await run_question(body.question, em, user=who, engine=body.engine, thread_id=body.thread_id)
+
+    return _stream(em, who, body.pattern, work)
 
 
 @app.get("/api/runs")
-async def runs(limit: int = 20) -> list[dict]:
-    return get_checkpoints().list_runs(min(limit, 200))
+async def runs(who: User, limit: int = Query(default=20, ge=1, le=200)) -> list[dict]:
+    return get_checkpoints().list_runs(limit, None if is_operator(who) else who)
 
 
 @app.get("/api/runs/{run_id}/events")
-async def run_events(run_id: str) -> JSONResponse:
+async def run_events(run_id: RunId, who: User) -> dict:
     """Recorded execution log for replay. Replay re-renders these events; it never re-runs agents or queries."""
-    if not re.fullmatch(r"[0-9a-f]{12}", run_id):
-        return JSONResponse({"error": "invalid run id"}, status_code=400)
+    run_access(run_id, who)
     cp = get_checkpoints()
-    info = cp.run_info(run_id)
-    evs = cp.events(run_id)
+    info, evs = cp.run_info(run_id), cp.events(run_id)
     if not info and not evs:
-        return JSONResponse({"error": "unknown run"}, status_code=404)
-    return JSONResponse({"run": info, "recorded": True, "events": evs})
+        raise HTTPException(404, "unknown run")
+    return {"run": info, "recorded": True, "events": evs}
 
 
 @app.get("/api/runs/{run_id}/tasks")
-async def run_tasks(run_id: str) -> list[dict]:
-    return [{k: v for k, v in t.items() if k != "result_json"} for t in TaskStore(get_checkpoints()).for_run(run_id)]
+async def run_tasks(run_id: RunId, who: User) -> list[dict]:
+    run_access(run_id, who)
+    return [public_task(t) for t in TaskStore(get_checkpoints()).for_run(run_id)]
 
 
 @app.post("/api/runs/{run_id}/cancel")
-async def cancel(run_id: str) -> dict:
+async def cancel(run_id: RunId, who: User) -> dict:
+    run_access(run_id, who, change=True)
     t = LIVE.get(run_id)
     if not t:
         return {"run_id": run_id, "cancelled": False, "reason": "not running in this process"}
@@ -180,30 +247,15 @@ async def cancel(run_id: str) -> dict:
 
 
 @app.post("/api/runs/{run_id}/resume")
-async def resume(run_id: str, req: Request) -> StreamingResponse:
+async def resume(run_id: RunId, who: User) -> StreamingResponse:
+    run_access(run_id, who, change=True)
     info = get_checkpoints().run_info(run_id)
     if not info or info["pattern"] != "orchestrator":
-        return JSONResponse({"error": "unknown orchestrator run"}, status_code=404)
+        raise HTTPException(404, "unknown orchestrator run")
+    if run_id in LIVE:
+        raise HTTPException(409, "this run is still in progress")
     em = Emitter(run_id)
-
-    async def runner() -> None:
-        try:
-            await run_question(info["question"], em, user=_user(req), run_id=run_id, resume=True)
-        except Exception as e:  # noqa: BLE001
-            await em.emit("error", message=f"{type(e).__name__}: {e}")
-        finally:
-            await em.close()
-
-    async def stream():
-        task = asyncio.create_task(runner())
-        LIVE[run_id] = task
-        try:
-            while (ev := await em.queue.get()) is not None:
-                yield f"data: {json.dumps(ev, default=str)}\n\n"
-        finally:
-            LIVE.pop(run_id, None)
-
-    return StreamingResponse(stream(), media_type="text/event-stream")
+    return _stream(em, who, "orchestrator", lambda: run_question(info["question"], em, user=who, run_id=run_id, resume=True))
 
 
 # --------------------------------------------------------------------------- persistent monitor (pattern 4)
@@ -216,14 +268,14 @@ class Advance(BaseModel):
     escalate: bool = False
 
 
-@app.get("/api/monitor/{monitor_id}")
-async def monitor_state(monitor_id: str) -> dict:
+@app.get("/api/monitor/{monitor_id}", dependencies=[Depends(operator)])
+async def monitor_state(monitor_id: MonitorId) -> dict:
     m = Monitor(monitor_id)
     return {"state": await m.init(), "alerts": m.alerts()}
 
 
-@app.post("/api/monitor/{monitor_id}/advance")
-async def monitor_advance(monitor_id: str, body: Advance) -> dict:
+@app.post("/api/monitor/{monitor_id}/advance", dependencies=[Depends(operator)])
+async def monitor_advance(monitor_id: MonitorId, body: Advance) -> dict:
     """Event trigger (batch_landed) or manual catch-up. Serialised so two triggers never evaluate the same window at once."""
     from datetime import datetime
 
@@ -234,23 +286,23 @@ async def monitor_advance(monitor_id: str, body: Advance) -> dict:
     return {"result": r, "alerts": m.alerts()}
 
 
-@app.post("/api/monitor/{monitor_id}/pause")
-async def monitor_pause(monitor_id: str) -> dict:
+@app.post("/api/monitor/{monitor_id}/pause", dependencies=[Depends(operator)])
+async def monitor_pause(monitor_id: MonitorId) -> dict:
     return Monitor(monitor_id).pause()
 
 
-@app.post("/api/monitor/{monitor_id}/resume")
-async def monitor_resume(monitor_id: str) -> dict:
+@app.post("/api/monitor/{monitor_id}/resume", dependencies=[Depends(operator)])
+async def monitor_resume(monitor_id: MonitorId) -> dict:
     return Monitor(monitor_id).resume()
 
 
 @app.post("/api/monitor/{monitor_id}/alerts/{dedup_key}/ack")
-async def monitor_ack(monitor_id: str, dedup_key: str, req: Request) -> dict:
-    Monitor(monitor_id).acknowledge(dedup_key, _user(req))
+async def monitor_ack(monitor_id: MonitorId, dedup_key: str, who: OperatorUser) -> dict:
+    Monitor(monitor_id).acknowledge(dedup_key, who)
     return {"acknowledged": dedup_key}
 
 
-@app.get("/api/memory/findings")
+@app.get("/api/memory/findings", dependencies=[Depends(user)])
 async def memory_findings(entity: str) -> list[dict]:
     """Episodic memory lookup. Results are labelled prior_unverified: hints, never a source for numbers."""
     from finagent.memory.store import Memory

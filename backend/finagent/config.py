@@ -47,6 +47,15 @@ class Settings:
     slow_scan_seconds: float = field(default_factory=lambda: float(_env("FINAGENT_SLOW_SCAN_SECONDS", "2.0")))  # async-tool demo
     sim_tool_latency_ms: int = field(default_factory=lambda: int(_env("FINAGENT_SIM_TOOL_LATENCY_MS", "0")))
 
+    # Who the user is. local = one fixed user, identity headers ignored. proxy = the signed-in user from the platform's
+    # X-Forwarded-Email header; safe only where every request passes through that proxy (Databricks Apps).
+    auth: str = field(default_factory=lambda: _env("FINAGENT_AUTH", "local"))
+    operators: str = field(default_factory=lambda: _env("FINAGENT_OPERATORS"))  # comma-separated emails; proxy mode only
+    # ---- capacity ---------------------------------------------------------
+    max_runs: int = field(default_factory=lambda: int(_env("FINAGENT_MAX_RUNS", "16")))  # agent runs at once, per server process
+    max_runs_per_user: int = field(default_factory=lambda: int(_env("FINAGENT_MAX_RUNS_PER_USER", "4")))
+    run_timeout_s: float = field(default_factory=lambda: float(_env("FINAGENT_RUN_TIMEOUT_S", "300")))
+
     # ---- observability ----------------------------------------------------
     mlflow_experiment: str = field(default_factory=lambda: _env("MLFLOW_EXPERIMENT_NAME", "finagent-poc"))
     tracing: bool = field(default_factory=lambda: _env("FINAGENT_TRACING", "1") == "1")
@@ -69,6 +78,10 @@ class Settings:
         """Refuse to start against a real workspace with development secrets."""
         if self.data_backend == "databricks" and self.token_secret == "dev-only-rotate-me":
             raise RuntimeError("FINAGENT_TOKEN_SECRET must be set from a secret scope when FINAGENT_DATA_BACKEND=databricks")
+        if self.auth not in ("local", "proxy"):
+            raise RuntimeError(f"FINAGENT_AUTH must be local or proxy, not {self.auth!r}")
+        if os.environ.get("DATABRICKS_APP_NAME") and self.auth != "proxy":
+            raise RuntimeError("FINAGENT_AUTH must be proxy on Databricks Apps, or every visitor would share one identity")
 
 
 SETTINGS = Settings()

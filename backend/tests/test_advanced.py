@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from finagent.agents import investigator as inv_mod
-from finagent.agents.investigator import Budget, investigate, walk, Hypothesis
+from finagent.agents.investigator import Budget, investigate, Hypothesis
 from finagent.agents.monitor import RULE_INDEX, CrashForTest, Monitor, evaluate
 from finagent.memory.store import PLAYBOOKS, Memory, lookup
 from finagent.runtime.checkpoints import get_checkpoints

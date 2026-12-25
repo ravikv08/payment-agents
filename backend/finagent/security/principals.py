@@ -8,6 +8,7 @@ display name for readability; the provisioner resolves it to the application id.
 """
 from __future__ import annotations
 
+import contextlib
 import atexit
 import os
 import threading
@@ -110,7 +111,5 @@ class AgentCredentials:
         """Delete every secret this process minted. A failure is harmless: the secret expires within the hour."""
         while self._minted:
             sp_id, secret_id = self._minted.pop()
-            try:
+            with contextlib.suppress(Exception):
                 self._operator.service_principal_secrets_proxy.delete(sp_id, secret_id)
-            except Exception:  # noqa: BLE001
-                pass

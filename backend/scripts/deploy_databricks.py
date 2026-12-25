@@ -68,6 +68,13 @@ def portable_select(con, table: str) -> str:
     return f'SELECT {", ".join(out)} FROM "{table}"'
 
 
+def create_audit_table(cur, fq: str) -> None:
+    """Same definition as databricks/jobs/02_build_silver_gold.py. Never replaced: it is the durable audit record."""
+    cur.execute(f"CREATE TABLE IF NOT EXISTS {fq}.`agent_audit` (ts DOUBLE, event STRING, run_id STRING, agent STRING, payload STRING, "
+                "prev STRING, hash STRING) COMMENT 'Append-only copy of the audit log. SYNTHETIC data.' "
+                "TBLPROPERTIES ('delta.appendOnly' = 'true')")
+
+
 def main() -> int:
     import duckdb
     from databricks.sdk import WorkspaceClient
@@ -77,10 +84,16 @@ def main() -> int:
     ap.add_argument("--schema", default=os.environ.get("FINAGENT_SCHEMA", "finagent"))
     ap.add_argument("--db", default=str(ROOT / "data" / "finagent.duckdb"))
     ap.add_argument("--only", nargs="*", help="deploy just these tables")
+    ap.add_argument("--audit-table", action="store_true", help="only create the audit table; loads no data")
     args = ap.parse_args()
 
     cat, sch = args.catalog, args.schema
     fq = f"`{cat}`.`{sch}`"
+    if args.audit_table:
+        with connect() as conn, conn.cursor() as cur:
+            create_audit_table(cur, fq)
+        print(f"{cat}.{sch}.agent_audit exists")
+        return 0
     run = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     vol = f"/Volumes/{cat}/{sch}/landing/{run}"
     local = duckdb.connect(args.db, read_only=True)
@@ -96,6 +109,8 @@ def main() -> int:
     cur.execute(f"CREATE SCHEMA IF NOT EXISTS {fq} COMMENT 'FinAgent Intelligence PoC. SYNTHETIC data only; "
                 "the demo client is hypothetical. Medallion layers share one schema, prefixed bronze_/gold_.'")
     cur.execute(f"CREATE VOLUME IF NOT EXISTS {fq}.`landing` COMMENT 'Parquet landing zone for FinAgent deploys'")
+
+    create_audit_table(cur, fq)
 
     manifest = {"run": run, "catalog": cat, "schema": sch, "tables": []}
     with tempfile.TemporaryDirectory() as tmp:

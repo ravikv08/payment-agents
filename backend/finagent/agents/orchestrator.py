@@ -37,10 +37,11 @@ from finagent.agents.base import AgentResult, Runtime, Task
 from finagent.memory.store import Memory
 from finagent.runtime.checkpoints import get_checkpoints
 from finagent.runtime.graph import Graph
-from finagent.runtime.tasks import RetryPolicy, TaskStore, supervise
+from finagent.runtime.tasks import RetryPolicy, TaskStore, public_task, supervise
 from finagent.agents.specialists import SPECIALISTS, WALLET_NAMES
 from finagent.config import SETTINGS
 from finagent.data.store import get_store
+from finagent.errors import BadRequest, without_detail
 from finagent.events import Emitter
 from finagent.quality.checks import data_quality, policy_review
 from finagent.quality.review import RubricScore, confidence, grounding, judge, rubric
@@ -448,7 +449,7 @@ class OrchestratorRun:
         if rec["status"] == "succeeded":
             r = AgentResult(**json.loads(rec["result_json"]))
         else:
-            r = AgentResult(name, "error", error=f"{rec['status']}: {rec['error']}", mode=self.provider)
+            r = AgentResult(name, "error", error=f"{rec['status']}: {without_detail(rec['error'])}", mode=self.provider)
             await self.em.node(name, "error", r.error)
         self._keep(name, r)
         return asdict(r)
@@ -528,7 +529,7 @@ class OrchestratorRun:
                "rubric": {r.agent: {"score": r.score, **r.checks, "ungrounded": r.ungrounded} for r in rubrics},
                "agents": {n: {k: v for k, v in asdict(r).items() if k != "findings"} | {"tools": list(r.findings)}
                           for n, r in results.items()},
-               "tasks": [{k: v for k, v in t.items() if k != "result_json"} for t in task_rows],
+               "tasks": [public_task(t) for t in task_rows],
                "findings": {n: r.findings for n, r in results.items()}, "trace_id": None,
                "engine": self.engine, "thread_id": self.thread_id}
         return out
@@ -560,7 +561,7 @@ async def run_question(question: str, emitter: Emitter | None = None, user: str 
         from finagent.agents import langgraph_engine as execute
         thread_id = execute.reopen(link, run_id, user) if link else execute.open_thread(cp, run_id, thread_id, user)
     elif thread_id:
-        raise ValueError("follow-up questions need the langgraph engine")
+        raise BadRequest("follow-up questions need the langgraph engine")
     saved = cp.latest(run_id) if resume and engine == "custom" else None
     resumed = bool(saved or link)
     cp.start_run(run_id, "orchestrator", question)

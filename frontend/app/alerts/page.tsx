@@ -1,7 +1,7 @@
 "use client";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { getJSON, postJSON, useApi } from "@/lib/api";
+import { NO_ALERTS, getJSON, postJSON, useApi } from "@/lib/api";
 import { money, num, when } from "@/lib/format";
 import { Card, Err, Loading, PageHead, Seg, Sev } from "@/components/ui";
 import { AgentRun, RunRequest } from "@/components/AgentRun";
@@ -71,7 +71,7 @@ function Alerts() {
   const focus = sp.get("id");
   const [show, setShow] = useState<"open" | "all">("open");
   const [sev, setSev] = useState("all");
-  const { data, error, reload } = useApi<any>(`/api/v1/alerts?include_resolved=${show === "all"}`);
+  const { data, error, reload } = useApi<any>(`/api/v1/alerts?include_resolved=${show === "all"}`, 10000);
   const [open, setOpen] = useState<string | null>(focus);
   useEffect(() => { if (focus) setOpen(focus); }, [focus]);
   const list = (data?.alerts ?? []).filter((a: any) => sev === "all" || a.severity === sev);
@@ -88,7 +88,7 @@ function Alerts() {
         </div>
       )}
       <Err e={error} />
-      {!data ? <Loading h={300} /> : list.length === 0 ? <Card><div className="muted">No alerts match.</div></Card> : (
+      {!data ? <Loading h={300} /> : list.length === 0 ? <Card><div className="muted">{NO_ALERTS[data.alerts_state] ?? "No alerts match."}</div></Card> : (
         <div className="stack" style={{ gap: 10 }}>
           {list.map((a: any) => (
             <section key={a.id} className="card" id={a.id}>

@@ -4,6 +4,7 @@ Tables
   runs(run_id, pattern, question, status, created_at, updated_at)
   checkpoints(run_id, seq, node, state_json, created_at)   -- full state after every completed node
   conversations(run_id, thread_id, user_id)                 -- LangGraph runs only; its own state is stored separately
+  run_owners(run_id, user_id, shared)                       -- who started a run; shared = evidence on a team alert
   monitor_state(monitor_id, state_json, updated_at)         -- monitoring agent cursor, incidents, cooldowns
 
 A crashed or interrupted run resumes from its last checkpoint: completed nodes are not re-run (no duplicate
@@ -29,7 +30,7 @@ class CheckpointStore(Protocol):
     def finish(self, run_id: str, status: str) -> None: ...
     def latest(self, run_id: str) -> dict | None: ...
     def run_info(self, run_id: str) -> dict | None: ...
-    def list_runs(self, limit: int = 20) -> list[dict]: ...
+    def list_runs(self, limit: int = 20, user: str | None = None) -> list[dict]: ...
     def link_conversation(self, run_id: str, thread_id: str, user: str) -> None: ...
     def conversation(self, run_id: str) -> dict | None: ...
     def append_event(self, run_id: str, seq: int, ev: dict) -> None: ...
@@ -46,6 +47,7 @@ DDL = [
     """CREATE TABLE IF NOT EXISTS run_events (run_id TEXT, seq INTEGER, kind TEXT, event_json TEXT,
          PRIMARY KEY (run_id, seq))""",
     """CREATE TABLE IF NOT EXISTS conversations (run_id TEXT PRIMARY KEY, thread_id TEXT, user_id TEXT)""",
+    """CREATE TABLE IF NOT EXISTS run_owners (run_id TEXT PRIMARY KEY, user_id TEXT, shared INTEGER)""",
     """CREATE TABLE IF NOT EXISTS monitor_state (monitor_id TEXT PRIMARY KEY, state_json TEXT, updated_at DOUBLE PRECISION)""",
 ]
 
@@ -81,10 +83,19 @@ class _SQLBase:
         rows = self._exec(self._q("SELECT run_id, pattern, question, status, created_at, updated_at FROM runs WHERE run_id = ?"), (run_id,), True)
         return dict(zip(["run_id", "pattern", "question", "status", "created_at", "updated_at"], rows[0])) if rows else None
 
-    def list_runs(self, limit=20):
-        rows = self._exec(self._q("SELECT run_id, pattern, question, status, created_at, updated_at FROM runs ORDER BY created_at DESC LIMIT ?"),
-                          (limit,), True)
+    def list_runs(self, limit=20, user=None):
+        """Newest runs; with `user`, only theirs and the shared ones."""
+        seen = "" if user is None else "WHERE o.shared = 1 OR o.user_id = ? "
+        rows = self._exec(self._q("SELECT r.run_id, pattern, question, status, created_at, updated_at FROM runs r LEFT JOIN run_owners o "
+                                  f"ON o.run_id = r.run_id {seen}ORDER BY created_at DESC LIMIT ?"), ((limit,) if user is None else (user, limit)), True)
         return [dict(zip(["run_id", "pattern", "question", "status", "created_at", "updated_at"], r)) for r in rows]
+
+    def set_owner(self, run_id, user, shared=False):
+        self._exec(self._q("INSERT INTO run_owners VALUES (?, ?, ?) ON CONFLICT (run_id) DO NOTHING"), (run_id, user, int(shared)))
+
+    def owner(self, run_id):
+        rows = self._exec(self._q("SELECT user_id, shared FROM run_owners WHERE run_id = ?"), (run_id,), True)
+        return {"user": rows[0][0], "shared": bool(rows[0][1])} if rows else None
 
     def link_conversation(self, run_id, thread_id, user):
         """LangGraph runs only: which conversation a run belongs to, and whose it is."""

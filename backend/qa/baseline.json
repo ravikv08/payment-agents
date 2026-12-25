@@ -1,0 +1,15 @@
+{
+  "cases": 136,
+  "known_failures": [
+    "abstention: What is the customer satisfaction (NPS) score?",
+    "abstention: What is the stock price of our largest client?",
+    "routing: Anyone splitting transfers to stay under the reporting threshold?",
+    "routing: Are bad actors getting past our model?",
+    "routing: Are customers' cards getting turned down more than usual?",
+    "routing: Are we making money on our merchant clients?",
+    "routing: Did any of the payout batches land late?",
+    "routing: How much are cardholders contesting?",
+    "routing: Is the platform slow to respond to authorisations?",
+    "routing: Walk me through how the business is doing"
+  ]
+}

@@ -18,7 +18,6 @@ from finagent.agents.specialists import SPECIALISTS  # noqa: E402
 from finagent.config import SETTINGS  # noqa: E402
 from finagent.events import Emitter  # noqa: E402
 from finagent.runtime import checkpoints as cpmod  # noqa: E402
-from finagent.runtime.checkpoints import SQLiteCheckpointStore  # noqa: E402
 from finagent.runtime.tasks import RetryPolicy, TaskStore, supervise  # noqa: E402
 
 GT = json.loads((Path(SETTINGS.local_db_path).parent / "ground_truth.json").read_text())

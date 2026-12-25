@@ -8,8 +8,11 @@ Databricks: Unity Catalog tables via a SQL warehouse (databricks-sql-connector).
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import logging
 import re
 import threading
+import time
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Protocol
@@ -54,11 +57,15 @@ class LocalDuckDBStore:
 
     def _run(self, sql: str, params: dict[str, Any], max_rows: int) -> list[dict[str, Any]]:
         duck_sql = _PARAM.sub(lambda m: f"${m.group(1)}", sql)
-        with self._lock:
+        # A cursor is its own connection, so reads can run side by side. Only the live simulator writes, and it needs the lock.
+        with self._lock if self.writable else contextlib.nullcontext():
             cur = self._con.cursor()
-            res = cur.execute(duck_sql, params)
-            cols = [d[0] for d in res.description]
-            rows = res.fetchmany(max_rows)
+            try:
+                res = cur.execute(duck_sql, params)
+                cols = [d[0] for d in res.description]
+                rows = res.fetchmany(max_rows)
+            finally:
+                cur.close()
         return [{c: _plain(v) for c, v in zip(cols, r)} for r in rows]
 
     async def query(self, sql: str, params: dict[str, Any], max_rows: int) -> list[dict[str, Any]]:
@@ -115,10 +122,8 @@ class DatabricksSQLStore:
                 cols = [d[0] for d in cur.description]
                 rows = [{c: _plain(v) for c, v in zip(cols, r)} for r in cur.fetchmany(max_rows)]
         except Exception as e:
-            try:
+            with contextlib.suppress(Exception):
                 conn.close()
-            except Exception:  # noqa: BLE001
-                pass
             if pooled and self._transient(e):
                 return self._run_fresh(sql, params, max_rows)  # idle pooled session expired: one fresh retry
             if self._transient(e):
@@ -170,38 +175,68 @@ class PerAgentStore:
 
 
 class UCAuditSink:
-    """Ships audit records to an append-only Unity Catalog table on a background thread.
-    Separate from the agents' read path; the app principal holds only MODIFY on this one table."""
+    """Copies audit records to an append-only Unity Catalog table from a background thread, in batches on one connection.
 
-    def __init__(self, s: Settings):
+    The request path never waits, and the local JSONL file stays the source of truth. A record that cannot be copied is
+    counted in `lost` and logged; /api/ready and /api/metrics report it, so a missing table or grant cannot go unnoticed."""
+    BATCH, ATTEMPTS = 100, 3
+    COLS = ("ts", "event", "run_id", "agent", "payload", "prev", "hash")
+
+    def __init__(self, s: Settings, connect: Any = None, pause_s: float = 2.0):
         import queue
 
-        self._store = DatabricksSQLStore(s)
+        self._connect = connect or DatabricksSQLStore(s)._connect
         self._table = f"{s.uc_catalog}.{s.uc_schema}.agent_audit"
         self._q: "queue.Queue[dict]" = queue.Queue(maxsize=10_000)
+        self._conn: Any = None
+        self._pause = pause_s
+        self.lost, self.sent, self.error = 0, 0, ""
         threading.Thread(target=self._drain, daemon=True).start()
 
     def __call__(self, rec: dict) -> None:
         try:
             self._q.put_nowait(rec)
-        except Exception:  # noqa: BLE001 - never block the request path; local JSONL remains the source of truth
-            pass
+        except Exception:  # noqa: BLE001 - never block the request path
+            self.lost += 1
+
+    def flush(self, timeout_s: float = 10.0) -> bool:
+        """Wait for queued records (shutdown). False when some are still unsent."""
+        end = time.monotonic() + timeout_s
+        while self._q.unfinished_tasks and time.monotonic() < end:
+            time.sleep(0.05)
+        return not self._q.unfinished_tasks
 
     def _drain(self) -> None:
+        while True:
+            batch = [self._q.get()]
+            while len(batch) < self.BATCH and not self._q.empty():
+                batch.append(self._q.get_nowait())
+            for attempt in range(1, self.ATTEMPTS + 1):
+                try:
+                    self._insert(batch)
+                    self.sent, self.error = self.sent + len(batch), ""
+                    break
+                except Exception as e:  # noqa: BLE001 - retried, then counted
+                    self._conn, self.error = None, type(e).__name__
+                    if attempt == self.ATTEMPTS:
+                        self.lost += len(batch)
+                        logging.getLogger("finagent").error("%d audit records not copied to %s", len(batch), self._table, exc_info=e)
+                    else:
+                        time.sleep(self._pause * attempt)
+            for _ in batch:
+                self._q.task_done()
+
+    def _insert(self, batch: list[dict]) -> None:
         import json
 
-        while True:
-            rec = self._q.get()
-            try:
-                conn = self._store._connect()
-                with conn, conn.cursor() as cur:
-                    cur.execute(f"INSERT INTO {self._table} (ts, event, run_id, agent, payload, prev, hash) "
-                                "VALUES (:ts, :event, :run_id, :agent, :payload, :prev, :hash)",
-                                {"ts": rec["ts"], "event": rec["event"], "run_id": rec.get("run_id"),
-                                 "agent": rec.get("agent"), "payload": json.dumps(rec, default=str),
-                                 "prev": rec["prev"], "hash": rec["hash"]})
-            except Exception:  # noqa: BLE001
-                pass
+        if self._conn is None:
+            self._conn = self._connect()
+        rows, params = [], {}
+        for i, rec in enumerate(batch):
+            rows.append("(" + ", ".join(f":{c}{i}" for c in self.COLS) + ")")
+            params |= {f"{c}{i}": json.dumps(rec, default=str) if c == "payload" else rec.get(c) for c in self.COLS}
+        with self._conn.cursor() as cur:
+            cur.execute(f"INSERT INTO {self._table} ({', '.join(self.COLS)}) VALUES {', '.join(rows)}", params)
 
 
 _store: DataStore | None = None

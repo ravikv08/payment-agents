@@ -25,3 +25,5 @@ backend/data/neo4j_parity.json
 *.egg-info/
 backend/data/databricks_deploy_manifest.json
 backend/data/parity.json
+backend/qa/out/
+backend/.coverage
