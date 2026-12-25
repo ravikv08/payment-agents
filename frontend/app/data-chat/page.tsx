@@ -8,6 +8,21 @@ type Turn = { q: string; status: string; parts?: Part[]; error?: string };
 const STEP: Record<string, string> = { SUBMITTED: "Sent", FILTERING_CONTEXT: "Choosing tables", ASKING_AI: "Writing SQL",
   PENDING_WAREHOUSE: "Waiting for the warehouse", EXECUTING_QUERY: "Running the query" };
 
+/** Genie writes light markdown. Only bold and bullets are shown; everything else stays plain text, never HTML. */
+function Prose({ text }: { text: string }) {
+  const bold = (s: string) => s.split(/\*\*(.+?)\*\*/g).map((x, i) => (i % 2 ? <b key={i}>{x}</b> : x));
+  const blocks: string[][] = [];
+  for (const line of text.split("\n")) {
+    const item = /^\s*[-*] /.test(line), last = blocks[blocks.length - 1];
+    if (!line.trim()) continue;
+    if (item && last && /^\s*[-*] /.test(last[0])) last.push(line);
+    else blocks.push([line]);
+  }
+  return <>{blocks.map((b, i) => /^\s*[-*] /.test(b[0])
+    ? <ul key={i} style={{ margin: 0, paddingLeft: 20 }}>{b.map((l, j) => <li key={j}>{bold(l.replace(/^\s*[-*] /, ""))}</li>)}</ul>
+    : <div key={i}>{bold(b[0])}</div>)}</>;
+}
+
 function Answer({ t }: { t: Turn }) {
   if (t.error) return <div className="err">{t.error}</div>;
   if (!t.parts) return <div className="small faint" role="status">{STEP[t.status] ?? "Working"}…</div>;
@@ -16,7 +31,7 @@ function Answer({ t }: { t: Turn }) {
     <div className="stack">
       {t.parts.map((p, i) => (
         <div className="stack" key={i}>
-          {p.text && <div>{p.text}</div>}
+          {p.text && <Prose text={p.text} />}
           {!!p.columns?.length && (
             <div style={{ overflowX: "auto" }}>
               <table className="t"><thead><tr>{p.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>

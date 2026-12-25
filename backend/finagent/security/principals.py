@@ -37,6 +37,18 @@ def grant_plan() -> dict[str, dict[str, tuple[str, ...]]]:
     return plan
 
 
+_LIVE: list[AgentCredentials] = []
+
+
+def revoke_all() -> None:
+    """Delete every minted secret. The web server calls this on shutdown, because a stop signal skips atexit."""
+    for c in _LIVE:
+        c.revoke()
+
+
+atexit.register(revoke_all)
+
+
 class AgentCredentials:
     """OAuth (M2M) SDK config per agent, so each agent's queries reach Unity Catalog as its own service principal.
 
@@ -52,7 +64,7 @@ class AgentCredentials:
         self._ids: dict[str, tuple[int, str]] | None = None
         self._cfg: dict[str, Any] = {}
         self._minted: list[tuple[int, str]] = []
-        atexit.register(self.revoke)
+        _LIVE.append(self)
 
     def config(self, agent: str) -> Any:
         if agent not in AGENT_POLICY:

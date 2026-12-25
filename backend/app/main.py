@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app import api_v1
+from finagent.security.principals import revoke_all
 from finagent.agents.investigator import investigate
 from finagent.agents.monitor import Monitor
 from finagent.agents.orchestrator import run_question
@@ -56,6 +57,7 @@ async def _startup() -> None:
 @app.on_event("shutdown")
 async def _shutdown() -> None:
     await api_v1.stop_runtime()
+    await asyncio.to_thread(revoke_all)
 
 
 class Ask(BaseModel):
@@ -79,7 +81,7 @@ async def classic() -> FileResponse:
 @app.get("/api/health")
 async def health() -> dict:
     return {"ok": True, "llm": SETTINGS.resolved_llm, "data_backend": SETTINGS.data_backend,
-            "agent_identity": SETTINGS.agent_identity, "tracing": await asyncio.to_thread(tracing.status),
+            "agent_identity": SETTINGS.agent_identity, "ontology": SETTINGS.ontology, "tracing": await asyncio.to_thread(tracing.status),
             "mode_label": ("LOCAL MODE: DuckDB + deterministic stand-in (no live Databricks or Claude calls)"
                            if SETTINGS.resolved_llm == "standin" and SETTINGS.data_backend == "local" else
                            f"data={SETTINGS.data_backend}, llm={SETTINGS.resolved_llm}")}

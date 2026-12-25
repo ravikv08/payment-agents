@@ -18,6 +18,7 @@ Requirements baseline: the FinAgent Intelligence PRD (summarised in docs/IMPLEME
 - `make data` rebuild the 100k local dataset; `make test` full suite; `make eval` MLflow eval; `make run` API on :8000
 - `make tool-eval` tool-use eval (offline; `cd backend && python -m evals.tool_eval --claude` runs it with Claude, billed)
 - `make dbx-identities` / `dbx-trace` / `dbx-genie` Databricks principals and grants, trace check, Data Chat space
+- `make ontology-compare` curated vs NVIDIA Auto Ontology (docs/ONTOLOGY_COMPARISON.md); `FINAGENT_ONTOLOGY=nvidia` switches planner context
 - `make docs` regenerate docs/DATA_MODEL.md from code after changing schema, metrics or anomalies
 
 ## Conventions

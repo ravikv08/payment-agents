@@ -125,3 +125,13 @@ def test_api_conversation_guardrails_and_ownership(api):
     assert client.post("/api/v1/data-chat", json=follow, headers=b).status_code == 404
     assert client.post("/api/v1/data-chat", json=follow, headers=a).json()["message_id"] == MID
     assert [s[0] for s in fake.sent] == ["start", "follow"]
+
+
+def test_long_decimals_are_rounded_not_redacted_and_card_numbers_still_are():
+    from finagent.genie import _clean
+    from finagent.security.guardrails import _luhn
+
+    v = next(x for i in range(10) if _luhn((x := f"92.993865030674{i}").replace(".", "")))  # looks like a valid card number
+    assert _clean(v) == "92.993865"
+    assert _clean("4111111111111111") == "[PAN ****1111]" and _clean("card 4111 1111 1111 1111") == "card [PAN ****1111]"
+    assert _clean("1.4111111111111111") == "1.411111"

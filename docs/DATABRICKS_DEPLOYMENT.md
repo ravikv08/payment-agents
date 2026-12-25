@@ -119,12 +119,22 @@ allowlist needs the workspace's storage host (`us-east-2.storage.cloud.databrick
 
 A separate page where people ask questions in plain English and Genie writes the SQL. Agents, alerts, reports and evals never
 use it (tested), and every answer shows its SQL and a label. Its hard boundary is its own principal, `finagent-genie-sp`, with
-`SELECT` on four gold aggregates and `merchants`. **Built and tested against a fake client; the space and its principal are not
-created yet, and no Genie answer has been measured.** To deploy: `make dbx-identities`, `make dbx-genie`, set
-`FINAGENT_GENIE_SPACE_ID`, then `make dbx-genie-ask`, which compares Genie's answers with reference SQL.
+`SELECT` on four gold aggregates and `merchants`. To deploy: `make dbx-identities`, `make dbx-genie`,
+save the printed id as `FINAGENT_GENIE_SPACE_ID` (a repeat deploy then updates that space), then `make dbx-genie-ask`.
+
+Live since 2026-12-25. Measured that day, signed in as `finagent-genie-sp`, one run:
+
+| Questions | Result |
+|---|---|
+| 5 samples, whose SQL is in the space | 5/5 equal the reference SQL |
+| 10 held-out, written before Genie had answered anything | 10/10 |
+| 2 about cards and senders, which it cannot see | both declined |
+| Direct `SELECT` on `cards`, `transactions`, `anomaly_labels` | denied |
+
+Answers took 7 to 18 seconds. The first run scored 9/10 because the checker garbled a correct rate: the card-number redactor took a
+long decimal for a card number. Data Chat had the same fault and now rounds such numbers first. Small, builder-written set.
 
 ## Not done yet
 
-- Genie space, its principal and measured Genie answers.
 - Claude planner measurements (routing paraphrases and abstention are the cases it should move).
 - Databricks App deployment, bundle deploy of the Spark jobs, managed MCP.

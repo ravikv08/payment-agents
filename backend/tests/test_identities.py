@@ -135,3 +135,21 @@ def test_gateway_queries_as_the_calling_agent():
 def test_genie_principal_reads_only_aggregates_and_merchants():
     assert set(grant_plan()["finagent-genie-sp"]) == set(GENIE_TABLES)
     assert all(t == "merchants" or t.startswith("gold_") for t in GENIE_TABLES)
+
+
+def test_server_shutdown_revokes_minted_secrets(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from finagent.security import principals
+
+    class Fake:
+        revoked = 0
+
+        def revoke(self):
+            Fake.revoked += 1
+
+    monkeypatch.setattr(principals, "_LIVE", [Fake()])
+    with TestClient(app):
+        assert Fake.revoked == 0
+    assert Fake.revoked == 1

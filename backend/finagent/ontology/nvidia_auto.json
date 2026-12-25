@@ -1,0 +1,1002 @@
+{
+ "provenance": {
+  "tool": "NVIDIA Auto Ontology",
+  "source": "https://github.com/NVIDIA/auto-ontology",
+  "commit": "70e75e5",
+  "chat_model": "databricks-gpt-oss-120b",
+  "generated": "2026-12-24",
+  "human_reviewed": false,
+  "input": "19 synthetic business tables, no declared keys or comments, no ground-truth labels"
+ },
+ "terms": [
+  {
+   "name": "Authorization Event",
+   "description": "A record of each authorization-related operation, capturing its type, timing, outcome, and processing details.",
+   "status": "generated",
+   "tables": [
+    "authorization_events"
+   ],
+   "attributes": [
+    {
+     "name": "Event Timestamp",
+     "column": "authorization_events.event_ts",
+     "description": "Records the exact date and time the authorization event occurred, formatted as YYYY-MM-DD HH:MM:SS."
+    },
+    {
+     "name": "Response Code",
+     "column": "authorization_events.response_code",
+     "description": "Indicates the result of the event, where '00' denotes success and other numeric codes represent specific error or status conditions."
+    },
+    {
+     "name": "Event ID",
+     "column": "authorization_events.event_id",
+     "description": "A unique alphanumeric key that distinguishes each authorization event record."
+    },
+    {
+     "name": "Event Type",
+     "column": "authorization_events.event_type",
+     "description": "Specifies the kind of authorization operation performed, such as a request, response, or reversal."
+    },
+    {
+     "name": "latencyMs",
+     "column": "authorization_events.latency_ms",
+     "description": "Measures the processing time for the event in milliseconds."
+    }
+   ]
+  },
+  {
+   "name": "Business Target",
+   "description": "Configuration of performance targets for business metrics.",
+   "status": "generated",
+   "tables": [
+    "business_targets"
+   ],
+   "attributes": [
+    {
+     "name": "scopeId",
+     "column": "business_targets.scope_id",
+     "description": "Identifies the payment network or business scope the target covers, e.g., Visa or Discover."
+    },
+    {
+     "name": "Label",
+     "column": "business_targets.label",
+     "description": "Provides a readable label for the target configuration, for example 'demo target'."
+    },
+    {
+     "name": "Metric",
+     "column": "business_targets.metric",
+     "description": "Specifies the performance metric being measured, such as card approval rate or auth latency."
+    },
+    {
+     "name": "Target ID",
+     "column": "business_targets.target_id",
+     "description": "Identifies a particular business target configuration, e.g., TG005."
+    },
+    {
+     "name": "Scope Type",
+     "column": "business_targets.scope_type",
+     "description": "Indicates whether the target applies globally or to a particular network."
+    },
+    {
+     "name": "Target Value",
+     "column": "business_targets.target_value",
+     "description": "Defines the numeric goal the metric must reach, expressed as a rate, latency, or similar unit."
+    },
+    {
+     "name": "Direction",
+     "column": "business_targets.direction",
+     "description": "States whether the target sets a minimum or maximum acceptable value."
+    }
+   ]
+  },
+  {
+   "name": "Card",
+   "description": "A payment card used for transactions.",
+   "status": "generated",
+   "tables": [
+    "cards"
+   ],
+   "attributes": [
+    {
+     "name": "issuerId",
+     "column": "cards.issuer_id",
+     "description": "A unique identifier code for the card‑issuing financial institution."
+    },
+    {
+     "name": "last4",
+     "column": "cards.last4",
+     "description": "The final four digits of the card number shown for reference on statements."
+    },
+    {
+     "name": "Card Token",
+     "column": "cards.card_token",
+     "description": "A system-generated token uniquely identifying each payment card."
+    },
+    {
+     "name": "Fast Funds Eligible",
+     "column": "cards.fast_funds",
+     "description": "Indicates if the card qualifies for accelerated fund availability (true) or not (false)."
+    },
+    {
+     "name": "BIN",
+     "column": "cards.bin6",
+     "description": "The first six digits (BIN) indicating the card‑issuing bank and payment brand."
+    },
+    {
+     "name": "Network",
+     "column": "cards.network",
+     "description": "The payment network (e.g., Visa, Mastercard, Discover, Amex) that processes the card transactions."
+    },
+    {
+     "name": "Issuer Name",
+     "column": "cards.issuer_name",
+     "description": "The name of the financial institution that issued the card."
+    },
+    {
+     "name": "Card Type",
+     "column": "cards.card_type",
+     "description": "The card classification describing whether it is debit, credit, prepaid, or commercial."
+    }
+   ]
+  },
+  {
+   "name": "Chargeback",
+   "description": "A record of a payment dispute (chargeback) with details about the reason, amount, and processing status.",
+   "status": "generated",
+   "tables": [
+    "chargebacks"
+   ],
+   "attributes": [
+    {
+     "name": "Status",
+     "column": "chargebacks.status",
+     "description": "Current processing status of the chargeback such as won, lost, open, or in representment."
+    },
+    {
+     "name": "Dispute Timestamp",
+     "column": "chargebacks.dispute_ts",
+     "description": "Timestamp when the dispute was filed, formatted as YYYY-MM-DD HH:MM:SS."
+    },
+    {
+     "name": "Reason Category",
+     "column": "chargebacks.reason_category",
+     "description": "Groups the chargeback reason into a high-level category like consumer dispute, fraud, processing error, or authorization."
+    },
+    {
+     "name": "Reason Code",
+     "column": "chargebacks.reason_code",
+     "description": "Specifies the exact reason code for the chargeback, such as 13.1 or P08."
+    },
+    {
+     "name": "Currency",
+     "column": "chargebacks.currency",
+     "description": "Identifies the three-letter ISO currency code for the disputed amount, e.g., USD."
+    },
+    {
+     "name": "Network",
+     "column": "chargebacks.network",
+     "description": "Indicates the card network (e.g., Visa, Mastercard, Discover, Amex) used for the disputed transaction."
+    },
+    {
+     "name": "Chargeback ID",
+     "column": "chargebacks.chargeback_id",
+     "description": "Uniquely identifies a chargeback dispute, and is used to link related dispute events."
+    },
+    {
+     "name": "amountMinor",
+     "column": "chargebacks.amount_minor",
+     "description": "Shows the disputed amount in the smallest currency unit (cents), such as 1294 representing $12.94."
+    },
+    {
+     "name": "Reason Description",
+     "column": "chargebacks.reason_description",
+     "description": "Provides a textual explanation of the chargeback reason, e.g., Cardholder dispute or Goods/services not received."
+    }
+   ]
+  },
+  {
+   "name": "Compliance Screening",
+   "description": "Record of a compliance screening performed to evaluate a transaction, entity, or activity against regulatory checks.",
+   "status": "generated",
+   "tables": [
+    "compliance_screenings"
+   ],
+   "attributes": [
+    {
+     "name": "senderId",
+     "column": "compliance_screenings.sender_id",
+     "description": "Identifies the sender of the message being screened, using an alphanumeric code such as S07751."
+    },
+    {
+     "name": "Screened At",
+     "column": "compliance_screenings.screened_ts",
+     "description": "Records the exact date and time the screening was performed, in YYYY-MM-DD HH:MM:SS format."
+    },
+    {
+     "name": "Result",
+     "column": "compliance_screenings.result",
+     "description": "Shows the screening outcome, indicating whether the transaction is clear, requires review, or is a hit."
+    },
+    {
+     "name": "ruleId",
+     "column": "compliance_screenings.rule_id",
+     "description": "References the specific business rule driving the screening, identified by an alphanumeric code like R-SANCTIONS."
+    },
+    {
+     "name": "Screening ID",
+     "column": "compliance_screenings.screening_id",
+     "description": "A unique alphanumeric code that identifies each compliance screening transaction, formatted like SC00026295."
+    },
+    {
+     "name": "Check Type",
+     "column": "compliance_screenings.check_type",
+     "description": "Specifies the screening category applied, for example sanctions or amount_threshold."
+    }
+   ]
+  },
+  {
+   "name": "Dispute Event",
+   "description": "A record of an event in the lifecycle of a dispute, tracking its type and timing.",
+   "status": "generated",
+   "tables": [
+    "dispute_events"
+   ],
+   "attributes": [
+    {
+     "name": "Dispute Event ID",
+     "column": "dispute_events.dispute_event_id",
+     "description": "Unique identifier for each dispute lifecycle event, formatted like DE00000005."
+    },
+    {
+     "name": "Event Timestamp",
+     "column": "dispute_events.event_ts",
+     "description": "Records the date and time the dispute event happened, in YYYY-MM-DD HH:MM:SS format."
+    },
+    {
+     "name": "Event Type",
+     "column": "dispute_events.event_type",
+     "description": "Specifies the category of the dispute activity, such as opened, evidence submitted, or resolved as won or lost."
+    }
+   ]
+  },
+  {
+   "name": "Fraud Alert",
+   "description": "A record representing a fraud detection alert generated by a model.",
+   "status": "generated",
+   "tables": [
+    "fraud_alerts"
+   ],
+   "attributes": [
+    {
+     "name": "Disposition",
+     "column": "fraud_alerts.disposition",
+     "description": "Current business status of the alert, categorized as confirmed fraud, false positive, or open."
+    },
+    {
+     "name": "Score",
+     "column": "fraud_alerts.score",
+     "description": "Numerical risk rating calculated by the model, expressed as a double between 0 and 1, where higher values indicate greater fraud likelihood."
+    },
+    {
+     "name": "Alert ID",
+     "column": "fraud_alerts.alert_id",
+     "description": "Unique alphanumeric identifier assigned to each fraud detection alert, e.g., FA0000330."
+    },
+    {
+     "name": "Alert Timestamp",
+     "column": "fraud_alerts.alert_ts",
+     "description": "Date and time when the fraud alert was generated, formatted as YYYY-MM-DD HH:MM:SS."
+    },
+    {
+     "name": "Model Version",
+     "column": "fraud_alerts.model_version",
+     "description": "Label indicating which version of the fraud detection model produced the alert, such as fraud_model_v3."
+    }
+   ]
+  },
+  {
+   "name": "Fraud Event",
+   "description": "A record representing a detected or reported instance of fraudulent activity.",
+   "status": "generated",
+   "tables": [
+    "fraud_events"
+   ],
+   "attributes": [
+    {
+     "name": "Confirmed Timestamp",
+     "column": "fraud_events.confirmed_ts",
+     "description": "Timestamp recorded when the fraud event was confirmed, formatted as YYYY-MM-DD HH:MM:SS."
+    },
+    {
+     "name": "Fraud Type",
+     "column": "fraud_events.fraud_type",
+     "description": "Specifies the category of fraudulent activity, e.g., card_testing, account_takeover, stolen_card, first_party, or mule_account."
+    },
+    {
+     "name": "Fraud Event ID",
+     "column": "fraud_events.fraud_event_id",
+     "description": "A unique alphanumeric identifier for each fraud incident, such as FE0000026."
+    },
+    {
+     "name": "Source",
+     "column": "fraud_events.source",
+     "description": "Indicates the origin of the fraud report, such as chargeback, customer_report, or investigation."
+    }
+   ]
+  },
+  {
+   "name": "Incident",
+   "description": "A record of a system incident with its classification, timeline, and resolution status.",
+   "status": "generated",
+   "tables": [
+    "system_incidents"
+   ],
+   "attributes": [
+    {
+     "name": "Status",
+     "column": "system_incidents.status",
+     "description": "Shows the current resolution status of the incident, for example resolved."
+    },
+    {
+     "name": "End Time",
+     "column": "system_incidents.end_ts",
+     "description": "Records the incident end date and time in YYYY‑MM‑DD HH:MM:SS format."
+    },
+    {
+     "name": "Start Time",
+     "column": "system_incidents.start_ts",
+     "description": "Records the incident start date and time in YYYY‑MM‑DD HH:MM:SS format."
+    },
+    {
+     "name": "Incident Type",
+     "column": "system_incidents.incident_type",
+     "description": "Classifies the incident into categories such as scheduled maintenance, degraded service, or data delay."
+    },
+    {
+     "name": "Severity",
+     "column": "system_incidents.severity",
+     "description": "Indicates the impact level of the incident using codes like sev2, sev3, or sev4."
+    },
+    {
+     "name": "Incident ID",
+     "column": "system_incidents.incident_id",
+     "description": "A globally unique incident reference code, formatted like ‘INC-1987’, that distinguishes each system incident."
+    },
+    {
+     "name": "Summary",
+     "column": "system_incidents.summary",
+     "description": "Provides a concise textual overview summarizing the nature and scope of the incident."
+    }
+   ]
+  },
+  {
+   "name": "Merchant",
+   "description": "A business entity that processes transactions on the platform.",
+   "status": "generated",
+   "tables": [
+    "merchants"
+   ],
+   "attributes": [
+    {
+     "name": "Merchant ID",
+     "column": "merchants.merchant_id",
+     "description": "Unique alphanumeric code identifying each merchant on the platform, e.g., M0012."
+    },
+    {
+     "name": "Pull Fee BPS",
+     "column": "merchants.pull_fee_bps",
+     "description": "Pull transaction fee expressed in basis points, like 261 bps."
+    },
+    {
+     "name": "Risk Tier",
+     "column": "merchants.risk_tier",
+     "description": "Assigned risk assessment level for the merchant, indicated as low, medium, or high."
+    },
+    {
+     "name": "Pull Fee Fixed Minor Units",
+     "column": "merchants.pull_fee_fixed_minor",
+     "description": "Fixed pull transaction fee amount in minor currency units, e.g., 15 or 20."
+    },
+    {
+     "name": "Pricing Plan",
+     "column": "merchants.pricing_plan",
+     "description": "Pricing plan tier assigned to the merchant, such as growth, enterprise, or standard."
+    },
+    {
+     "name": "Client Tier",
+     "column": "merchants.client_tier",
+     "description": "Client tier classification for the merchant, indicated as standard or top10."
+    },
+    {
+     "name": "Onboarded Date",
+     "column": "merchants.onboarded_at",
+     "description": "Date the merchant joined the platform, formatted as YYYY‑MM‑DD."
+    },
+    {
+     "name": "Push Fee Minor Units",
+     "column": "merchants.push_fee_minor",
+     "description": "Fixed push transaction fee amount in minor currency units, such as 0 or 27."
+    },
+    {
+     "name": "MCC",
+     "column": "merchants.mcc",
+     "description": "Industry classification code for the merchant, represented by a four‑digit Merchant Category Code such as 4829."
+    },
+    {
+     "name": "Archetype",
+     "column": "merchants.archetype",
+     "description": "Descriptive classification of the merchant’s business model, for example Gig‑platform driver payouts."
+    },
+    {
+     "name": "Segment",
+     "column": "merchants.segment",
+     "description": "Business segment or product category the merchant operates in, like gig_economy_payouts or marketplace."
+    },
+    {
+     "name": "Merchant Name",
+     "column": "merchants.merchant_name",
+     "description": "Textual name of the merchant, such as Delta Goods."
+    },
+    {
+     "name": "Country",
+     "column": "merchants.country",
+     "description": "ISO country code where the merchant conducts business, e.g., US."
+    },
+    {
+     "name": "Push Fee BPS",
+     "column": "merchants.push_fee_bps",
+     "description": "Push transaction fee expressed in basis points, e.g., 34 bps."
+    }
+   ]
+  },
+  {
+   "name": "Network Status Event",
+   "description": "A record describing a specific network condition period, such as degradation or scheduled maintenance.",
+   "status": "generated",
+   "tables": [
+    "network_status_events"
+   ],
+   "attributes": [
+    {
+     "name": "Status",
+     "column": "network_status_events.status",
+     "description": "Denotes the type of network condition, such as degraded or maintenance."
+    },
+    {
+     "name": "Summary",
+     "column": "network_status_events.summary",
+     "description": "Provides a brief textual description of the network event, like scheduled maintenance or latency issues."
+    },
+    {
+     "name": "Start Timestamp",
+     "column": "network_status_events.start_ts",
+     "description": "Records the start date and time of the event in YYYY-MM-DD HH:MM:SS format."
+    },
+    {
+     "name": "Status Event ID",
+     "column": "network_status_events.status_event_id",
+     "description": "A unique alphanumeric identifier for each network status event, e.g., NS-288."
+    },
+    {
+     "name": "End Timestamp",
+     "column": "network_status_events.end_ts",
+     "description": "Records the end date and time of the event in YYYY-MM-DD HH:MM:SS format."
+    }
+   ]
+  },
+  {
+   "name": "Payment Network",
+   "description": "A payment network such as Visa, Mastercard, or American Express, representing the entity that processes transactions.",
+   "status": "generated",
+   "tables": [
+    "networks"
+   ],
+   "attributes": [
+    {
+     "name": "Network Role",
+     "column": "networks.network_role",
+     "description": "Specifies the network’s function in the transaction flow, such as primary, secondary, or rails."
+    },
+    {
+     "name": "Network Name",
+     "column": "networks.network_name",
+     "description": "The full display name of the payment network, for example “American Express” or “Visa”, shown in reporting and UI."
+    },
+    {
+     "name": "Network Type",
+     "column": "networks.network_type",
+     "description": "Classifies the network as either a card network or a bank‑rail network, indicating the transaction medium."
+    },
+    {
+     "name": "Network ID",
+     "column": "networks.network_id",
+     "description": "A short code identifying the payment network, such as “visa”, used as a key linking to related status events."
+    }
+   ]
+  },
+  {
+   "name": "Processing Fee",
+   "description": "A fee applied to a transaction, broken down into its component parts.",
+   "status": "generated",
+   "tables": [
+    "processing_fees"
+   ],
+   "attributes": [
+    {
+     "name": "interchangeMinor",
+     "column": "processing_fees.interchange_minor",
+     "description": "Interchange portion of the fee expressed in minor currency units (e.g., cents)."
+    },
+    {
+     "name": "processorFeeMinor",
+     "column": "processing_fees.processor_fee_minor",
+     "description": "Processor’s share of the fee represented in minor currency units."
+    },
+    {
+     "name": "Fee ID",
+     "column": "processing_fees.fee_id",
+     "description": "A distinct alphanumeric code that uniquely identifies each processing fee record."
+    },
+    {
+     "name": "networkFeeMinor",
+     "column": "processing_fees.network_fee_minor",
+     "description": "Network portion of the fee recorded in minor currency units."
+    },
+    {
+     "name": "merchantFeeMinor",
+     "column": "processing_fees.merchant_fee_minor",
+     "description": "Merchant’s portion of the processing fee, expressed in minor currency units."
+    },
+    {
+     "name": "Currency",
+     "column": "processing_fees.currency",
+     "description": "Three-letter ISO code indicating the currency for the fee amounts."
+    },
+    {
+     "name": "Fee Timestamp",
+     "column": "processing_fees.fee_ts",
+     "description": "The date and time (YYYY-MM-DD HH:MM:SS) when the processing fee was generated or applied."
+    }
+   ]
+  },
+  {
+   "name": "Processor",
+   "description": "A component that handles transaction processing, identified by a unique code.",
+   "status": "generated",
+   "tables": [
+    "processors"
+   ],
+   "attributes": [
+    {
+     "name": "Processor ID",
+     "column": "processors.processor_id",
+     "description": "A unique alphanumeric code that identifies each processing component and links it to authorizations, fees, incidents, and transactions."
+    },
+    {
+     "name": "Processor Name",
+     "column": "processors.processor_name",
+     "description": "The human‑readable name assigned to each processing component for easy identification."
+    },
+    {
+     "name": "Processor Type",
+     "column": "processors.processor_type",
+     "description": "Specifies the category of the processing component, such as card‑based or bank‑rails operations."
+    }
+   ]
+  },
+  {
+   "name": "Reconciliation Record",
+   "description": "Details of each financial reconciliation transaction.",
+   "status": "generated",
+   "tables": [
+    "reconciliation_records"
+   ],
+   "attributes": [
+    {
+     "name": "breakMinor",
+     "column": "reconciliation_records.break_minor",
+     "description": "The monetary difference between expected and settled amounts, shown in minor currency units."
+    },
+    {
+     "name": "Delay Hours",
+     "column": "reconciliation_records.delay_hours",
+     "description": "Number of hours the settlement was delayed compared to the expected time, shown as a decimal."
+    },
+    {
+     "name": "Reconciliation ID",
+     "column": "reconciliation_records.recon_id",
+     "description": "A unique identifier for each reconciliation transaction, e.g., RC00028118."
+    },
+    {
+     "name": "Reconciliation Status",
+     "column": "reconciliation_records.recon_status",
+     "description": "Current reconciliation status, indicating whether the transaction is matched, late, or broken."
+    },
+    {
+     "name": "Payment Rail",
+     "column": "reconciliation_records.rail",
+     "description": "Specifies the payment network used for the transaction, such as visa_direct or mastercard_send."
+    },
+    {
+     "name": "Settlement Date",
+     "column": "reconciliation_records.settlement_date",
+     "description": "The calendar date on which the financial settlement was recorded, formatted as YYYY-MM-DD."
+    },
+    {
+     "name": "expectedMinor",
+     "column": "reconciliation_records.expected_minor",
+     "description": "The anticipated settlement amount expressed in minor currency units (cents)."
+    },
+    {
+     "name": "settledMinor",
+     "column": "reconciliation_records.settled_minor",
+     "description": "The actual settled amount recorded, expressed in minor currency units."
+    },
+    {
+     "name": "Reconciled Timestamp",
+     "column": "reconciliation_records.reconciled_ts",
+     "description": "Timestamp when the reconciliation was completed, formatted as YYYY-MM-DD HH:MM:SS."
+    }
+   ]
+  },
+  {
+   "name": "Refund",
+   "description": "A record of a monetary refund transaction processed by the system.",
+   "status": "generated",
+   "tables": [
+    "refunds"
+   ],
+   "attributes": [
+    {
+     "name": "Refund ID",
+     "column": "refunds.refund_id",
+     "description": "A unique alphanumeric code, such as RF0000034, that identifies each refund transaction."
+    },
+    {
+     "name": "amountMinor",
+     "column": "refunds.amount_minor",
+     "description": "The refunded amount expressed in the smallest currency unit (cents), e.g., 6340 represents $63.40."
+    },
+    {
+     "name": "Refund Timestamp",
+     "column": "refunds.refund_ts",
+     "description": "The date and time the refund was processed, formatted as YYYY‑MM‑DD HH:MM:SS."
+    },
+    {
+     "name": "Refund Reason",
+     "column": "refunds.reason",
+     "description": "The business justification for the refund, such as customer request, service issue, or duplicate."
+    },
+    {
+     "name": "Currency",
+     "column": "refunds.currency",
+     "description": "The three‑letter ISO code indicating the currency of the refund, for example USD."
+    }
+   ]
+  },
+  {
+   "name": "Settlement",
+   "description": "A record representing a batch of financial transactions that have been settled.",
+   "status": "generated",
+   "tables": [
+    "settlements"
+   ],
+   "attributes": [
+    {
+     "name": "Settlement ID",
+     "column": "settlements.settlement_id",
+     "description": "A unique alphanumeric key identifying each settlement batch, e.g., ST00033414."
+    },
+    {
+     "name": "Currency",
+     "column": "settlements.currency",
+     "description": "ISO currency code representing the settlement’s monetary unit, such as USD."
+    },
+    {
+     "name": "Settlement Status",
+     "column": "settlements.status",
+     "description": "Current processing status of the settlement, e.g., settled, delayed, or short_paid."
+    },
+    {
+     "name": "expectedMinor",
+     "column": "settlements.expected_minor",
+     "description": "The anticipated settlement amount expressed in minor currency units (cents)."
+    },
+    {
+     "name": "Transaction Count",
+     "column": "settlements.txn_count",
+     "description": "Number of individual transactions included in the settlement batch."
+    },
+    {
+     "name": "Settlement Date",
+     "column": "settlements.settlement_date",
+     "description": "The calendar date the settlement was processed, formatted as YYYY-MM-DD."
+    },
+    {
+     "name": "Delay Hours",
+     "column": "settlements.delay_hours",
+     "description": "Hours elapsed between expected settlement time and actual funding, measured as a decimal."
+    },
+    {
+     "name": "Funded Timestamp",
+     "column": "settlements.funded_ts",
+     "description": "Timestamp when settlement funds were transferred, format YYYY-MM-DD HH:MM:SS."
+    },
+    {
+     "name": "Payment Network",
+     "column": "settlements.rail",
+     "description": "Specifies the payment network or transfer method used, such as visa_direct or mastercard_send."
+    },
+    {
+     "name": "settledMinor",
+     "column": "settlements.settled_minor",
+     "description": "The actual amount settled, recorded in minor currency units."
+    }
+   ]
+  },
+  {
+   "name": "Sponsor Bank",
+   "description": "Entity representing a bank that sponsors transactions or provides settlement services.",
+   "status": "generated",
+   "tables": [
+    "sponsor_banks"
+   ],
+   "attributes": [
+    {
+     "name": "Sponsor Bank Name",
+     "column": "sponsor_banks.sponsor_bank_name",
+     "description": "The complete legal name of the sponsoring bank, such as Meridian Trust Bank."
+    },
+    {
+     "name": "Sponsor Bank ID",
+     "column": "sponsor_banks.sponsor_bank_id",
+     "description": "A unique alphanumeric identifier (e.g., SB03) that distinguishes each sponsoring bank in the system."
+    },
+    {
+     "name": "Role",
+     "column": "sponsor_banks.role",
+     "description": "Specifies the sponsor’s functional classification, for example synthetic BIN sponsor or settlement bank."
+    }
+   ]
+  },
+  {
+   "name": "Transaction",
+   "description": "A record of a financial transaction processed through the system.",
+   "status": "generated",
+   "tables": [
+    "transactions"
+   ],
+   "attributes": [
+    {
+     "name": "Card Token",
+     "column": "transactions.card_token",
+     "description": "A tokenized representation of the payment card used for the transaction, e.g., tok_3ec9655571f0f627."
+    },
+    {
+     "name": "fundsAvailableSeconds",
+     "column": "transactions.funds_available_seconds",
+     "description": "Number of seconds after approval before the recipient can access the transferred funds."
+    },
+    {
+     "name": "Integration Channel",
+     "column": "transactions.channel",
+     "description": "Integration channel through which the transaction originated, such as api, mobile_sdk, or web."
+    },
+    {
+     "name": "senderId",
+     "column": "transactions.sender_id",
+     "description": "Alphanumeric code that designates the party who initiated the record, for example S02690."
+    },
+    {
+     "name": "amountMinor",
+     "column": "transactions.amount_minor",
+     "description": "Transaction amount expressed in the smallest currency unit (e.g., cents)."
+    },
+    {
+     "name": "Transaction Timestamp",
+     "column": "transactions.txn_ts",
+     "description": "The date and time when the transaction was executed, formatted as YYYY-MM-DD HH:MM:SS."
+    },
+    {
+     "name": "Decline Reason",
+     "column": "transactions.decline_reason",
+     "description": "Textual code indicating why the payment was declined, e.g., insufficient_funds or suspected_fraud."
+    },
+    {
+     "name": "Fraud Type",
+     "column": "transactions.fraud_type",
+     "description": "Category label describing the fraud method, such as stolen_card, card_testing, or account_takeover."
+    },
+    {
+     "name": "Transaction Status",
+     "column": "transactions.status",
+     "description": "Final processing outcome of the transaction, for example approved, declined, or reversed."
+    },
+    {
+     "name": "Transaction ID",
+     "column": "transactions.txn_id",
+     "description": "A unique alphanumeric code that identifies each processed financial transaction in the system."
+    },
+    {
+     "name": "Fraud Score",
+     "column": "transactions.fraud_score",
+     "description": "Calculated numeric likelihood that the transaction is fraudulent, expressed as a decimal probability."
+    },
+    {
+     "name": "Decline Code",
+     "column": "transactions.decline_code",
+     "description": "Numeric code returned when a transaction is declined, e.g., 05, 51, or 96."
+    },
+    {
+     "name": "Currency",
+     "column": "transactions.currency",
+     "description": "ISO currency code of the transaction, such as USD."
+    },
+    {
+     "name": "issuerId",
+     "column": "transactions.issuer_id",
+     "description": "Identifier of the card‑issuing organization, such as ISS07, linking the transaction to its issuer."
+    },
+    {
+     "name": "Model Flagged",
+     "column": "transactions.model_flagged",
+     "description": "Indicates whether an automated fraud detection model marked the transaction as suspicious."
+    },
+    {
+     "name": "Card Network",
+     "column": "transactions.network",
+     "description": "Card network associated with the transaction, e.g., visa, mastercard, amex, discover, or bank_rail."
+    },
+    {
+     "name": "Is Fraud",
+     "column": "transactions.is_fraud",
+     "description": "Final determination of fraud status; true means the transaction is confirmed fraudulent."
+    },
+    {
+     "name": "Digital Wallet",
+     "column": "transactions.wallet",
+     "description": "Digital wallet employed for the payment, or 'none' when no wallet is used."
+    },
+    {
+     "name": "Payment Rail",
+     "column": "transactions.rail",
+     "description": "Payment rail or settlement network used for the transaction, such as visa_direct or ach."
+    },
+    {
+     "name": "tokenAgeDays",
+     "column": "transactions.token_age_days",
+     "description": "Number of days the card token has existed; a value of –1 indicates unknown or not applicable."
+    },
+    {
+     "name": "Transaction Type",
+     "column": "transactions.txn_type",
+     "description": "Business category of the transaction, for instance push_to_card, pull_from_card, card_purchase, or a2a_transfer."
+    }
+   ]
+  }
+ ],
+ "joins": [
+  {
+   "from": "merchants.merchant_id",
+   "to": "settlements.merchant_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "transactions.txn_id",
+   "to": "fraud_events.txn_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "processors.processor_id",
+   "to": "authorization_events.processor_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "transactions.txn_id",
+   "to": "refunds.txn_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "merchants.merchant_id",
+   "to": "chargebacks.merchant_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "transactions.txn_id",
+   "to": "chargebacks.txn_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "processors.processor_id",
+   "to": "transactions.processor_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "chargebacks.chargeback_id",
+   "to": "dispute_events.chargeback_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "merchants.merchant_id",
+   "to": "transactions.merchant_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "transactions.txn_id",
+   "to": "processing_fees.txn_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "processors.processor_id",
+   "to": "system_incidents.processor_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "transactions.txn_id",
+   "to": "authorization_events.txn_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "processors.processor_id",
+   "to": "processing_fees.processor_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "sponsor_banks.sponsor_bank_id",
+   "to": "merchants.sponsor_bank_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "merchants.merchant_id",
+   "to": "refunds.merchant_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "merchants.merchant_id",
+   "to": "reconciliation_records.merchant_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "transactions.txn_id",
+   "to": "compliance_screenings.txn_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "transactions.txn_id",
+   "to": "fraud_alerts.txn_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "settlements.settlement_id",
+   "to": "reconciliation_records.settlement_id",
+   "method": "value_confirmed",
+   "verified": true
+  },
+  {
+   "from": "networks.network_id",
+   "to": "network_status_events.network_id",
+   "method": "value_confirmed",
+   "verified": true
+  }
+ ],
+ "sql_attributes": [],
+ "sanitized": false
+}

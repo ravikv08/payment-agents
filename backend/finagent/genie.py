@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
+from decimal import Decimal
 from typing import Any
 
 from finagent.config import SETTINGS, Settings
@@ -25,6 +27,7 @@ TITLE = "FinAgent Data Chat (synthetic payments)"
 DESCRIPTION = ("Ask about synthetic payment volume, approvals, fraud, disputes, settlement and latency. Demo data for a "
                "hypothetical client; not real transactions.")
 MAX_ROWS = 100
+_LONG_DECIMAL = re.compile(r"-?\d{1,12}\.\d{7,}")
 DONE, FAILED = ("COMPLETED",), ("FAILED", "CANCELLED", "QUERY_RESULT_EXPIRED")
 
 # column -> (description, synonyms, let Genie match values users type)
@@ -180,4 +183,6 @@ def _clean(v: Any) -> Any:
     """Genie's text and rows can carry planted instructions or personal data, so they get the same cleaning as tool output."""
     if not isinstance(v, str):
         return v
+    if _LONG_DECIMAL.fullmatch(v):  # 13+ digits can pass for a card number: round, so the redactor does not garble a rate
+        return str(round(Decimal(v), 6))
     return redact(sanitize_value(v)[0])[0]
