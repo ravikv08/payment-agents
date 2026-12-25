@@ -75,7 +75,8 @@ optional Neo4j Community export (parity-checked). See docs/KNOWLEDGE_GRAPH.md.
 - 6b in progress: per-agent service principals and grants **applied and checked on the warehouse** (suite 126/136, 41/41
   fact answers identical to local); MLflow tracing on Databricks **working**; Genie Data
   Chat **live**, 15/15 test questions match reference SQL. NVIDIA Auto Ontology **measured** as a switchable mode; the curated ontology stays the default (docs/ONTOLOGY_COMPARISON.md). Next: live Claude
-  measurements. Later: Databricks App + bundle deploy, managed MCP, LangGraph option.
+  measurements. LangGraph **added** as a switchable second engine with follow-up questions
+  (docs/LANGGRAPH.md). Later: Databricks App + bundle deploy, managed MCP.
 
 ## Open decisions (need the person)
 | Decision | Default until decided |

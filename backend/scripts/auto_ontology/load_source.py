@@ -12,7 +12,6 @@ import tempfile
 from pathlib import Path
 
 import duckdb
-import psycopg
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -29,6 +28,8 @@ def source_tables(con) -> list[str]:
 
 
 def main() -> None:
+    import psycopg  # only this command needs Postgres; compare.py and the tests use source_tables
+
     con = duckdb.connect(SETTINGS.local_db_path, read_only=True)
     with psycopg.connect(os.environ["SOURCE_PG_DSN"], autocommit=True) as pg, tempfile.TemporaryDirectory() as tmp:
         for t in source_tables(con):

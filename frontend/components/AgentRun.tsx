@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AgentEvent, getJSON, streamAsk } from "@/lib/api";
 import { Ev, Inspector, ReplayBar, TreeCanvas, reduce, useReplay } from "@/components/AgentTree";
 
-export type RunRequest = { question: string; pattern: "single" | "orchestrator" | "investigator"; alert_id?: string; slow_motion?: number };
+export type RunRequest = { question: string; pattern: "single" | "orchestrator" | "investigator"; alert_id?: string; slow_motion?: number;
+  engine?: "custom" | "langgraph"; thread_id?: string };
 
 const PATTERN_LABEL = { single: "Single agent", orchestrator: "Multi-agent orchestrator", investigator: "Recursive investigator", monitor: "Persistent monitor" };
 
@@ -98,6 +99,7 @@ export function AgentRun({ req, onDone, replayRunId, compact }: { req: RunReques
     <div className="stack" style={{ gap: 12 }}>
       <div className="row small">
         {pattern && <span className="chip">{(PATTERN_LABEL as any)[pattern] ?? pattern}</span>}
+        {final?.engine === "langgraph" && <span className="chip">LangGraph</span>}
         <span className="muted" style={{ flex: 1 }}>{req?.question ?? events.find((e) => e.kind === "node" && e.question)?.question ?? ""}</span>
         {running && <button className="btn sm" onClick={() => ctl.current?.abort()}>Stop</button>}
       </div>

@@ -17,7 +17,7 @@ WORKDIR /app/backend
 COPY backend/pyproject.toml ./
 RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -f /run/secrets/extra_ca ]; then export PIP_CERT=/run/secrets/extra_ca; fi; \
-    python -c "import tomllib;p=tomllib.load(open('pyproject.toml','rb'))['project'];print(chr(10).join(p['dependencies']+p['optional-dependencies']['databricks']))" > /tmp/req.txt \
+    python -c "import tomllib;p=tomllib.load(open('pyproject.toml','rb'))['project'];print(chr(10).join(p['dependencies']+p['optional-dependencies']['databricks']+p['optional-dependencies']['langgraph']))" > /tmp/req.txt \
  && pip install --no-cache-dir -r /tmp/req.txt
 COPY backend/ ./
 COPY --from=ui /src/frontend/out /app/frontend/out
