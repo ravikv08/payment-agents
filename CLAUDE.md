@@ -17,6 +17,8 @@ Requirements baseline: the FinAgent Intelligence PRD (summarised in docs/IMPLEME
 ## Commands (from repo root)
 - `make data` rebuild the 100k local dataset; `make test` full suite; `make eval` MLflow eval; `make run` API on :8000
 - `make tool-eval` tool-use eval (offline; `cd backend && python -m evals.tool_eval --claude` runs it with Claude, billed)
+- `make claude-check` tests the Claude key with one tiny call; `make claude-sample` prices the live evals; `make claude-evals` runs
+  them in full (billed, each with a spend cap). Every other eval uses the stand-in unless `FINAGENT_LLM=auto`, even when a key is set
 - `make dbx-identities` / `dbx-trace` / `dbx-genie` Databricks principals and grants, trace check, Data Chat space
 - `make ontology-compare` curated vs NVIDIA Auto Ontology (docs/ONTOLOGY_COMPARISON.md); `FINAGENT_ONTOLOGY=nvidia` switches planner context
 - `FINAGENT_ORCHESTRATOR=langgraph` switches the orchestrator engine (docs/LANGGRAPH.md). Both engines share the stages in

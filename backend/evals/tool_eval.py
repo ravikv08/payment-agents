@@ -2,6 +2,7 @@
 
     python -m evals.tool_eval            # offline: context size, facts kept, error quality, task check. No model needed
     python -m evals.tool_eval --claude   # runs the tasks with Claude and records the article's metrics (costs money)
+    python -m evals.tool_eval --claude --limit 3 --max-usd 2   # a priced sample first
 
 Offline part (deterministic, no model):
 - context: characters of tool definitions and results per specialist for its standard plan, concise vs detailed
@@ -23,16 +24,18 @@ import os
 import re
 import time
 from collections import Counter
-from dataclasses import replace
 
 os.environ.setdefault("FINAGENT_TRACING", "0")
+os.environ.setdefault("FINAGENT_LLM", "standin")  # billing is opt-in: a key alone must not turn this eval into paid calls
 
+from evals.live import live_args, sample, use_claude  # noqa: E402
 from finagent import analytics  # noqa: E402
 from finagent.agents.base import Runtime, Task  # noqa: E402
 from finagent.agents.specialists import SPECIALISTS, TRANSACTION_INTEL  # noqa: E402
 from finagent.config import ROOT, SETTINGS  # noqa: E402
 from finagent.data.store import get_store  # noqa: E402
 from finagent.events import Emitter  # noqa: E402
+from finagent.llm import Ledger  # noqa: E402
 from finagent.security.gateway import AGENT_POLICY, RunScope, ToolGateway  # noqa: E402
 from finagent.security.identity import issue_token  # noqa: E402
 from finagent.tools.presentation import describe_error, model_view, render  # noqa: E402
@@ -158,44 +161,47 @@ def states(answer: str, fact: str | tuple[str, ...]) -> bool:
                for f in ((fact,) if isinstance(fact, str) else fact))
 
 
-async def tasks(provider: str) -> list[dict]:
+async def tasks(provider: str, limit: int | None = None, spend: Ledger | None = None) -> list[dict]:
     rows = []
-    for split, agent, q, days, wallet, facts, expected in TASKS:
-        res, secs = await run_task(agent, q, days, wallet, provider)
+    for split, agent, q, days, wallet, facts, expected in sample(TASKS, limit):
+        with Ledger(parent=spend) as led:
+            res, secs = await run_task(agent, q, days, wallet, provider)
         used = Counter(json.dumps([c["tool"], c["args"]], sort_keys=True) for c in res.tool_calls)
         missing = [f for f in facts if not states(res.summary, f)]
         rows.append({"split": split, "agent": agent, "question": q, "pass": res.status == "done" and not missing, "missing": missing,
                      "tool_calls": sum(used.values()), "repeated_calls": sum(n - 1 for n in used.values()),
                      "tool_errors": res.tool_errors, "expected_tools_used": round(len(expected & {c["tool"] for c in res.tool_calls}) / len(expected), 2),
-                     "tokens": sum(res.usage.values()), "seconds": secs, "error": res.error, "answer": res.summary})
+                     "tokens": sum(res.usage.values()), "usd": round(led.usd, 4), "models": sorted(led.models), "call_failures": led.failures,
+                     "seconds": secs, "error": res.error, "answer": res.summary})
     return rows
 
 
 def summarise(rows: list[dict]) -> dict:
     out = {}
     for split in ("dev", "held_out"):
-        r = [x for x in rows if x["split"] == split]
-        out[split] = {"n": len(r), "passed": sum(x["pass"] for x in r),
-                      **{k: round(sum(x[k] for x in r) / len(r), 2) for k in ("tool_calls", "repeated_calls", "tool_errors", "tokens", "seconds")}}
+        ran = [x for x in rows if x["split"] == split]
+        r = [x for x in ran if not x["call_failures"]]  # an API failure is not a wrong answer: count it apart
+        out[split] = {"n": len(r), "not_measured": len(ran) - len(r), "passed": sum(x["pass"] for x in r),
+                      **{k: round(sum(x[k] for x in r) / len(r), 4) if r else None for k in ("tool_calls", "repeated_calls", "tool_errors", "tokens", "usd", "seconds")}}
     return out
 
 
-async def main(claude: bool) -> dict:
-    if claude and replace(SETTINGS, llm_provider="auto").resolved_llm != "anthropic":
-        raise SystemExit("--claude needs ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN. Nothing was run or measured.")
-    t = await tasks("anthropic" if claude else "standin")
+async def main(claude: bool, limit: int | None = None, max_usd: float = 5.0) -> dict:
+    if claude:
+        use_claude()
+    spend = Ledger(cap_usd=max_usd)
+    t = await tasks("anthropic" if claude else "standin", limit, spend)
     out = {"mode": SETTINGS.worker_model if claude else "standin (no model: task numbers check the tasks, not Claude)",
            "context_chars": await context_size(), "facts_kept": await facts_kept(), "errors": await error_quality(),
-           "tasks_summary": summarise(t), "tasks": t}
+           "usd": round(spend.usd, 4), "tasks_summary": summarise(t), "tasks": t}
     (ROOT / "data" / "tool_eval.json").write_text(json.dumps(out, indent=2, default=str))
     return out
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--claude", action="store_true", help="run the tasks with Claude (billed)")
-    r = asyncio.run(main(ap.parse_args().claude))
-    print("mode:", r["mode"])
+    a = live_args(argparse.ArgumentParser(), max_usd=5.0).parse_args()
+    r = asyncio.run(main(a.claude, a.limit, a.max_usd))
+    print("mode:", r["mode"], "| spent: $", r["usd"])
     for x in r["context_chars"]:
         print(f"  {x['agent']:18} calls {x['calls']:2}  definitions {x['definitions']:6}  results concise {x['results_concise']:6}  detailed {x['results_detailed']:6}")
     for k in ("facts_kept", "errors"):

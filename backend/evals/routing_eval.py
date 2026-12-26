@@ -13,12 +13,14 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import time
 from pathlib import Path
 
-from finagent.agents.orchestrator import ALL_AGENTS, WORKERS, finalize_plan, run_question, standin_plan
-from finagent.config import SETTINGS
-from finagent.events import Emitter
+os.environ.setdefault("FINAGENT_LLM", "standin")  # billing is opt-in: a key alone must not turn this eval into paid calls
+from finagent.agents.orchestrator import ALL_AGENTS, WORKERS, finalize_plan, run_question, standin_plan  # noqa: E402
+from finagent.config import SETTINGS  # noqa: E402
+from finagent.events import Emitter  # noqa: E402
 
 T, F, C, S, CO, N, R, DA, I, G = ("transactions", "fraud", "chargeback", "settlement", "compliance", "network", "revenue",
                                   "data_analysis", "investigator", "graph")

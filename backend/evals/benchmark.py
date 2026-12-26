@@ -14,6 +14,7 @@ import statistics
 import uuid
 
 os.environ.setdefault("FINAGENT_TRACING", "0")
+os.environ.setdefault("FINAGENT_LLM", "standin")  # billing is opt-in: a key alone must not turn this eval into paid calls
 os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")
 
 from evals.run_eval import dataset  # noqa: E402

@@ -10,6 +10,8 @@ backend/data/checkpoints.db
 backend/data/*.langgraph.db*
 backend/data/last_eval.json
 backend/data/tool_eval.json
+backend/data/planner_eval_*.json
+backend/data/judge_eval*.json*
 mlruns/
 mlflow.db
 backend/mlflow.db

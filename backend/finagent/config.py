@@ -12,6 +12,11 @@ def _env(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
 
 
+def anthropic_key() -> str:
+    """FinAgent's own variable first: hosted coding sessions keep ANTHROPIC_API_KEY for themselves and do not pass it on."""
+    return _env("FINAGENT_ANTHROPIC_API_KEY") or _env("ANTHROPIC_API_KEY")
+
+
 @dataclass(frozen=True)
 class Settings:
     # ---- data plane -------------------------------------------------------
@@ -69,7 +74,7 @@ class Settings:
     def resolved_llm(self) -> str:
         if self.llm_provider != "auto":
             return self.llm_provider
-        if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
+        if anthropic_key() or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
             return "anthropic"
         return "standin"
 
