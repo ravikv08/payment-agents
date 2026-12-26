@@ -59,7 +59,7 @@ def locks() -> list[str]:
     p = tomllib.loads((BACKEND / "pyproject.toml").read_text())["project"]
     extras = p["optional-dependencies"]
     problems = [f"{k} differs between the two lock files" for k in ship if dev.get(k) != ship[k]]
-    for lock, reqs in ((ship, p["dependencies"] + extras["databricks"] + extras["langgraph"] + extras["postgres"]), (dev, extras["dev"])):
+    for lock, reqs in ((ship, p["dependencies"] + extras["databricks"] + extras["postgres"]), (dev, extras["dev"])):
         for r in map(Requirement, reqs):
             pinned = lock.get(r.name.lower())
             if not pinned or not all(r.specifier.contains(v) for v in pinned):

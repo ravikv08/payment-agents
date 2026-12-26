@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from finagent.agents.orchestrator import run_question  # noqa: E402
 from finagent.config import SETTINGS  # noqa: E402
 from finagent.data.store import get_store  # noqa: E402
+from finagent.errors import UserError  # noqa: E402
 from finagent.events import Emitter  # noqa: E402
 from finagent.runtime.checkpoints import get_checkpoints  # noqa: E402
 from finagent.runtime.tasks import TaskStore  # noqa: E402
@@ -91,4 +92,7 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except UserError as e:
+        sys.exit(str(e))

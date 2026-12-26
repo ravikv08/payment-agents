@@ -19,6 +19,7 @@ First time: `pip install --require-hashes -r backend/requirements-dev.txt`, `pyt
 | secrets | no credential in a file or anywhere in the git history | any match |
 | generated | grants and data model documents match the code | a difference |
 | dependencies | every version is locked with a hash, none has a known vulnerability | Python: any; npm: high or critical |
+| quick-start | the README's install line, in an empty environment, is enough for a question and a follow-up | anything missing |
 | ui-build | the web app type-checks and builds | an error |
 | tests | unit, integration and security tests | a failure, or coverage under 88% |
 | regression | the 136 labelled questions | a question that used to pass fails, or a question disappears |
