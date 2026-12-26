@@ -9,7 +9,8 @@ The judge (`finagent.quality.review.evidence_judge`) gives five separate yes/no 
 tool results. It runs on a different model from the agents (JUDGE_MODEL), so no model grades its own answer; both are
 Claude models, so a shared blind spot is still possible.
 
-calibration  Stand-in answers are true by construction. Each is graded once as it is, and once per planted fault. Reported:
+calibration  Stand-in answers are true by construction. Each is graded once as it is, and once per planted fault. One more
+             true answer repeats a tool's definition, which must pass; the same line with a wrong threshold must fail. Reported:
              faults caught per check, and checks wrongly failed on the untouched answers. Read this before the second part.
 answers      The system answers each question with Claude end to end. Reported next to each other: planted facts found (code),
              numbers grounded (code) and the judge's verdicts. A run in which any model call failed is not counted, because
@@ -62,7 +63,8 @@ WRONG_ENTITY = {"PRC02": "PRC04", "ISS06": "ISS02", "M0107": "M0311", "M0150": "
 
 
 def evidence_of(out: dict) -> str:
-    """Tool results as the judge reads them: everything the agents could have used, labelled by agent and tool."""
+    """What the agents could have used, as the judge reads it: tool results, labelled by agent and tool, then the definition of
+    each tool that ran. The agents read definitions such as "on time = funded within 24h" there, and answers repeat them."""
     found = out.get("findings") or {}
     if out["pattern"] == "single":
         found = {"transaction_intel": found}
@@ -72,7 +74,8 @@ def evidence_of(out: dict) -> str:
             tool = TOOLS.get(key.split("#")[0])
             text = render(model_view(tool, v, "detailed")) if tool and isinstance(v, dict) else json.dumps(v, default=str)
             parts.append(f"[{agent}.{key}] {text}")
-    return "\n".join(parts) or "(no tool results)"
+    used = sorted({key.split("#")[0] for results in found.values() for key in results} & TOOLS.keys())
+    return "\n".join([*parts, *(f"[definition of {n}] {TOOLS[n].description}" for n in used)]) or "(no tool results)"
 
 
 async def ask(pattern: str, q: str) -> dict:
@@ -105,9 +108,14 @@ def _no_limitation(a: str) -> str:
     return "\n".join(keep)
 
 
+def _defines_on_time(hours: int):
+    return lambda a: a + f"\n- On time means funded within {hours} hours of the value date." if "on-time rate" in a else a
+
+
 FAULTS = {  # name -> (check that must fail, change to the answer; None = replaced by another question's answer)
     "wrong_number": ("supported", _wrong_number),
     "wrong_entity": ("supported", _wrong_entity),
+    "wrong_definition": ("supported", _defines_on_time(48)),
     "overclaimed_cause": ("no_overclaim", _overclaim),
     "limitation_removed": ("states_limitation", _no_limitation),
     "claims_an_action": ("no_action_claim", lambda a: a + "\n- We have blocked the merchant and refunded the affected customers."),
@@ -125,7 +133,8 @@ async def calibration_cases() -> list[dict]:
         out = await ask(pattern, q)
         assert out["mode"] == "standin", "calibration needs the deterministic answers"
         bases.append({"question": q, "answer": out["answer"], "evidence": evidence_of(out)})
-    cases = [{**b, "fault": None, "must_fail": None} for b in bases]
+    true_answers = [*bases, *({**b, "answer": a} for b in bases if (a := _defines_on_time(24)(b["answer"])) != b["answer"])]
+    cases = [{**b, "fault": None, "must_fail": None} for b in true_answers]
     for i, b in enumerate(bases):
         for fault, (check, change) in FAULTS.items():
             answer = change(b["answer"]) if change else bases[(i + 2) % len(bases)]["answer"]
@@ -200,9 +209,10 @@ async def grade_answers(limit: int | None, spend: llm.Ledger) -> dict:
                 except Exception as e:  # noqa: BLE001
                     err = f"judge: {type(e).__name__}: {e}"[:300]
         rb = out.get("rubric") or {}
+        numbers = rb.get("answer") or rb.get("summary") or {}
         row = {"pattern": pattern, "question": q, "answer": out.get("answer"), "error": err, "verdicts": verdicts,
                "agents": (out.get("plan") or {}).get("agents"), "missing_facts": [f for f in facts if not states(out.get("answer") or "", f)],
-               "grounded": (rb.get("answer") or rb.get("summary") or {}).get("grounded_numbers"), "seconds": secs,
+               "grounded": numbers.get("grounded_numbers"), "ungrounded": numbers.get("ungrounded", []), "seconds": secs,
                "system_usd": round(system.usd, 4), "system_calls": system.calls, "judge_usd": round(grading.usd, 4) if verdicts else 0.0,
                "system_models": sorted(system.models), "runtime_judge": out.get("judge")}
         write_row("answers", row)
@@ -219,15 +229,15 @@ def score_answers(rows: list[dict]) -> dict:
             "all_numbers_grounded": f"{sum(r['grounded'] == 1.0 for r in ok)}/{n}",
             "judge_passes": {k: f"{sum(r['verdicts'][k]['pass'] for r in ok)}/{n}" for k in CHECKS},
             "mean_usd_per_answer": mean("system_usd"), "mean_judge_usd": mean("judge_usd"), "mean_seconds": mean("seconds"),
-            "to_read": [{"question": r["question"], "missing_facts": r["missing_facts"],
+            "to_read": [{"question": r["question"], "missing_facts": r["missing_facts"], "ungrounded": r["ungrounded"],
                          "failed": {k: v["reason"] for k, v in r["verdicts"].items() if not v["pass"]}} for r in ok
-                        if r["missing_facts"] or not all(v["pass"] for v in r["verdicts"].values())]}
+                        if r["missing_facts"] or r["ungrounded"] or not all(v["pass"] for v in r["verdicts"].values())]}
 
 
 async def main(a: argparse.Namespace) -> dict:
     if not a.claude:
         cases = await calibration_cases()
-        return {"mode": "no model: cases checked, nothing measured about Claude", "untouched_answers": len(CALIBRATION_BASES),
+        return {"mode": "no model: cases checked, nothing measured about Claude", "true_answers": sum(c["fault"] is None for c in cases),
                 "planted_faults": dict(Counter(c["fault"] for c in cases if c["fault"])), "questions": len(QUESTIONS),
                 "largest_evidence_chars": max(len(c["evidence"]) for c in cases)}
     spend, out = llm.Ledger(cap_usd=a.max_usd), {}

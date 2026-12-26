@@ -133,6 +133,14 @@ def test_planted_faults_change_the_answer_and_untouched_answers_are_grounded():
             assert wrong and not any(w in clean[c["question"]]["answer"] for w in wrong)
 
 
+def test_judge_evidence_defines_the_measures_the_agents_quote():
+    """Regression: the judge failed two correct answers, because these thresholds were only in the tool definitions."""
+    for i, tool, threshold in ((4, "settlement_summary", "within 24h"), (8, "merchant_profitability", "at least 50 transactions")):
+        pattern, q, _ = judge_eval.QUESTIONS[i]
+        lines = judge_eval.evidence_of(run(judge_eval.ask(pattern, q))).splitlines()
+        assert [x for x in lines if x.startswith(f"[definition of {tool}]") and threshold in x], (q, lines[-3:])
+
+
 def verdicts(**failed):
     return {k: {"reason": "r", "pass": k not in failed} for k in CHECKS}
 
@@ -141,8 +149,8 @@ def test_calibration_scores_a_judge_that_passes_everything_as_useless(fake):
     f = fake(Fake(lambda r: verdicts()))
     out = run(judge_eval.calibrate(None, 1, llm.Ledger(cap_usd=100)))
     caught, total = map(int, out["faults_caught_total"].split("/"))
-    assert caught == 0 and total == 41 and out["not_measured"] == 0
-    assert set(out["wrongly_failed_on_untouched_answers"].values()) == {"0/5"}
+    assert caught == 0 and total == 42 and out["not_measured"] == 0
+    assert set(out["wrongly_failed_on_untouched_answers"].values()) == {"0/6"}
     assert all(r["model"] == judge_eval.JUDGE_MODEL for r in f.requests)
     assert judge_eval.JUDGE_MODEL not in (SETTINGS.worker_model, SETTINGS.orchestrator_model)
 
@@ -150,7 +158,7 @@ def test_calibration_scores_a_judge_that_passes_everything_as_useless(fake):
 def test_calibration_scores_a_judge_that_fails_everything_as_noisy(fake):
     fake(Fake(lambda r: verdicts(**dict.fromkeys(CHECKS, 1))))
     out = run(judge_eval.calibrate(None, 1, llm.Ledger(cap_usd=100)))
-    assert out["faults_caught_total"] == "41/41" and set(out["wrongly_failed_on_untouched_answers"].values()) == {"5/5"}
+    assert out["faults_caught_total"] == "42/42" and set(out["wrongly_failed_on_untouched_answers"].values()) == {"6/6"}
 
 
 def test_answers_with_a_failed_model_call_are_not_counted(fake):
@@ -167,6 +175,13 @@ def test_answers_are_scored_by_code_and_judge(fake):
     assert out["answers"] == 1 and out["all_facts_stated"] == "0/1"
     assert out["judge_passes"]["supported"] == "0/1" and out["judge_passes"]["no_overclaim"] == "1/1"
     assert out["mean_usd_per_answer"] > 0 and out["to_read"][0]["missing_facts"]
+
+
+def test_numbers_the_code_check_cannot_trace_are_listed():
+    row = {"question": "q", "error": None, "missing_facts": [], "grounded": 0.9, "ungrounded": ["24"], "verdicts": verdicts(),
+           "system_usd": 0.1, "judge_usd": 0.1, "seconds": 1}
+    out = judge_eval.score_answers([row])
+    assert out["all_numbers_grounded"] == "0/1" and out["to_read"][0]["ungrounded"] == ["24"]
 
 
 def test_planner_eval_separates_wrong_from_not_measured(fake):
