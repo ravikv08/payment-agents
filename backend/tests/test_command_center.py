@@ -187,6 +187,33 @@ def test_structured_summary_parses_agent_answer():
     assert neg["findings"][0]["confidence"] == "hypothesis"
 
 
+CLAUDE_ANSWER = """**Bottom line:** The model misses account takeover on new Apple Pay cards.
+
+- **Critical blind spot:** All 175 cases were missed. [fraud]
+- **Disputes rose** with fraud. [fraud, chargeback]
+* [settlement] Funding is on time.
+
+**Recommended actions:**
+- Add step-up verification for new cards.
+- Request a breakdown over time.
+
+**Caveat:** These figures are synthetic demo data."""
+
+
+@pytest.mark.parametrize("answer", [
+    CLAUDE_ANSWER, CLAUDE_ANSWER.replace("**Recommended actions:**", "## Recommended actions"),
+    CLAUDE_ANSWER.replace(":**", "**:"), CLAUDE_ANSWER.replace("**", "")], ids=["bold", "heading", "colon outside", "plain"])
+def test_structure_reads_claudes_markdown(answer):
+    """Regression: bold headings were not recognised, so recommendations were listed as measured findings."""
+    s = structure(answer)
+    assert s["headline"] == "The model misses account takeover on new Apple Pay cards."
+    assert s["actions"] == ["Add step-up verification for new cards.", "Request a breakdown over time."]
+    assert s["caveats"] == ["These figures are synthetic demo data."] and s["notes"] == []
+    assert [(f["agent"], f["text"]) for f in s["findings"]] == [
+        ("fraud", "Critical blind spot: All 175 cases were missed."),
+        ("agent", "Disputes rose with fraud. [fraud, chargeback]"), ("settlement", "Funding is on time.")]
+
+
 def test_final_event_carries_summary():
     from finagent.agents.single import run_single
     from finagent.events import Emitter
