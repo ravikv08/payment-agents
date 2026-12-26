@@ -144,6 +144,8 @@ def test_restart_resumes_from_checkpoint_without_rerunning_finished_agents(monke
     async def crashing(task, rt):
         state["da_calls"] += 1
         if state["crash"]:
+            while len(cpmod.get_checkpoints().latest("crash1")["completed"]) < len(calls):  # crash once all the others are saved
+                await asyncio.sleep(0.01)
             raise SimulatedCrash()
         return await orig_da(task, rt)
     monkeypatch.setattr(SPECIALISTS["data_analysis"], "run", crashing)

@@ -39,12 +39,18 @@ class ToolContext:
         text, params = expand_list_params(text, params)
         qid = "q_" + hashlib.sha256((text + json.dumps(params, sort_keys=True, default=str)).encode()).hexdigest()[:12]
         cap = max_rows or self.settings.max_rows_per_tool
-        rows = await self.store.query(text, params, cap + 1)  # one extra row tells "exactly full" from "cut off"
-        cut = {"row_cap_hit": cap} if len(rows) > cap else {}
-        rows = rows[:cap]
-        self.queries.append({"query_id": qid, "sql_sha256": hashlib.sha256(text.encode()).hexdigest()[:16],
-                             "params": params, "rows": len(rows), **cut})
-        return rows
+        # Recorded before it runs, so queries that run at the same time are still listed in the order the tool wrote them.
+        entry = {"query_id": qid, "sql_sha256": hashlib.sha256(text.encode()).hexdigest()[:16], "params": params}
+        self.queries.append(entry)
+        try:
+            rows = await self.store.query(text, params, cap + 1)  # one extra row tells "exactly full" from "cut off"
+        except BaseException:
+            self.queries[:] = [q for q in self.queries if q is not entry]  # a query without a result is no evidence
+            raise
+        entry["rows"] = min(len(rows), cap)
+        if len(rows) > cap:
+            entry["row_cap_hit"] = cap
+        return rows[:cap]
 
     def start(self, days: int) -> str:
         return (self.anchor - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
@@ -175,11 +181,11 @@ async def decline_breakdown(ctx: ToolContext, a: dict) -> dict:
     q = f"""SELECT t.decline_code, t.decline_reason, COUNT(*) AS declines
             FROM {{transactions}} t WHERE {SINCE} AND {W} AND t.status='declined'
             GROUP BY 1, 2 ORDER BY declines DESC, 1, 2"""
-    rows = await ctx.sql(q, p)
     q2 = f"""SELECT t.decline_code, CAST(t.txn_ts AS DATE) AS day, COUNT(*) AS n
              FROM {{transactions}} t WHERE {SINCE} AND {W} AND t.status='declined' GROUP BY 1, 2"""
     peaks: dict[str, dict] = {}
-    for r in await ctx.sql(q2, p, max_rows=5000):
+    rows, by_day = await asyncio.gather(ctx.sql(q, p), ctx.sql(q2, p, max_rows=5000))
+    for r in by_day:
         if r["n"] > peaks.get(r["decline_code"], {}).get("n", -1):
             peaks[r["decline_code"]] = {"day": r["day"], "n": r["n"]}
     tot = sum(r["declines"] for r in rows)
@@ -263,12 +269,12 @@ async def deep_scan_missed_fraud(ctx: ToolContext, a: dict) -> dict:
       "chargeback_reasons for why and chargeback_merchants for who. Disputes lag purchases by weeks, so prefer 30 days or more.", {"days": DAYS}, tables=("transactions", "chargebacks"))
 async def chargeback_rate(ctx: ToolContext, a: dict) -> dict:
     p = {"start": ctx.start(a["days"])}
-    cb = (await ctx.sql("""SELECT COUNT(*) AS disputes, SUM((c.amount_minor / 100.0)) AS disputed_usd,
+    cb, base = await asyncio.gather(ctx.sql("""SELECT COUNT(*) AS disputes, SUM((c.amount_minor / 100.0)) AS disputed_usd,
               SUM(CASE WHEN c.status='won' THEN 1 ELSE 0 END) AS won, SUM(CASE WHEN c.status='lost' THEN 1 ELSE 0 END) AS lost,
               SUM(CASE WHEN c.status IN ('open','in_representment') THEN 1 ELSE 0 END) AS open_
-            FROM {chargebacks} c WHERE c.dispute_ts >= CAST(:start AS TIMESTAMP)""", p))[0]
-    base = (await ctx.sql(f"""SELECT COUNT(*) AS n FROM {{transactions}} t WHERE {SINCE} AND t.status='approved'
-              AND t.txn_type IN ('card_purchase','pull_from_card')""", p))[0]["n"]
+            FROM {chargebacks} c WHERE c.dispute_ts >= CAST(:start AS TIMESTAMP)""", p), ctx.sql(f"""SELECT COUNT(*) AS n FROM {{transactions}} t WHERE {SINCE} AND t.status='approved'
+              AND t.txn_type IN ('card_purchase','pull_from_card')""", p))
+    cb, base = cb[0], base[0]["n"]
     d = cb["disputes"] or 0
     decided = (cb["won"] or 0) + (cb["lost"] or 0)
     return {"window_days": a["days"], "disputes": d, "disputed_usd": _r(cb["disputed_usd"] or 0, 2),

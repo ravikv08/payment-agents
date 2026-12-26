@@ -63,6 +63,10 @@ ontology-build:  ## NVIDIA Auto Ontology: AO_SRC=/path/to/auto-ontology make ont
 	backend/scripts/auto_ontology/build.sh
 ontology-compare:
 	cd backend && $(PY) scripts/auto_ontology/compare.py
+.PHONY: trace
+trace:  ## follow one question through every component: make trace Q="..." [THEN="follow-up"] [SQL=1]
+	cd backend && $(PY) scripts/trace_request.py "$(Q)" $(if $(THEN),--then "$(THEN)") $(if $(SQL),--sql)
+
 .PHONY: gate gate-release lock
 gate:  ## every check a pull request must pass; report in backend/qa/out/report.md
 	cd backend && $(PY) -m qa.gates pr

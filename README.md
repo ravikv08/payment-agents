@@ -36,6 +36,7 @@ for a **hypothetical** push-to-card / account-to-account / card-issuing processo
 | Docker image (Phase 4e) | Done, built and run | `docker compose up --build`; multi-stage (Next.js build → Python); health check, non-root user |
 | Payments ontology + knowledge graph (Phase 5) | Done, local | ontology mapped to tables, graph built from it, 4 typed graph tools + Knowledge Graph agent, abstention, Neo4j export parity-checked; see docs/KNOWLEDGE_GRAPH.md |
 | Tool design review | Done, local; Claude tool use not measured | tools revised against Anthropic's tool-writing guide, `make tool-eval`; see docs/TOOL_DESIGN.md |
+| Walkthrough: follow one request through every component | Done | `make trace Q="..."`, docs/WALKTHROUGH.md |
 | Production readiness: quality gates, QA agent, access per user, limits, metrics (Phase 7) | Done, local and against the warehouse; **not deployed** | `make gate`, docs/QUALITY_GATES.md |
 | Live ingestion simulator (Phase 4) | Done, local, **simulated** | `make live`; 5 incident scenarios; batches land in bronze → silver → gold on a private DB copy and trigger the monitor |
 
@@ -92,4 +93,4 @@ databricks.yml   Declarative Automation Bundle (foundation job + app)
 docs/            ARCHITECTURE, IMPLEMENTATION_PLAN, DATA_MODEL, SECURITY, EVALUATION, DEMO_GUIDE, INTERVIEW_GUIDE
 ```
 
-Read next: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Read next: [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md), [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

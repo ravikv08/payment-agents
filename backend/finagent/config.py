@@ -44,7 +44,7 @@ class Settings:
     # Cap on one tool result in the model's context (~4k tokens at 4 characters per token)
     max_tool_result_chars: int = field(default_factory=lambda: int(_env("FINAGENT_MAX_TOOL_RESULT_CHARS", "16000")))
     # Simulated warehouse round-trip added to every tool call (latency experiments only; 0 = off, reported when on)
-    slow_scan_seconds: float = field(default_factory=lambda: float(_env("FINAGENT_SLOW_SCAN_SECONDS", "2.0")))  # async-tool demo
+    slow_scan_seconds: float = field(default_factory=lambda: float(_env("FINAGENT_SLOW_SCAN_SECONDS", "0")))  # async-tool demo: a pretend long job
     sim_tool_latency_ms: int = field(default_factory=lambda: int(_env("FINAGENT_SIM_TOOL_LATENCY_MS", "0")))
 
     # Who the user is. local = one fixed user, identity headers ignored. proxy = the signed-in user from the platform's

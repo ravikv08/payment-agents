@@ -41,8 +41,10 @@ class Q:
         params = params or {}
         text = re.sub(r"\{([a-z_]+)\}", lambda m: SETTINGS.table(m.group(1)), sql)
         qid = "q_" + hashlib.sha256((text + json.dumps(params, sort_keys=True, default=str)).encode()).hexdigest()[:12]
+        entry = {"query_id": qid, "params": {k: str(v) for k, v in params.items()}}
+        self.evidence.append(entry)  # before it runs: queries sent together keep the order they were written in
         rows = [_clean(r) for r in await get_store().query(text, params, max_rows)]
-        self.evidence.append({"query_id": qid, "params": {k: str(v) for k, v in params.items()}, "rows": len(rows)})
+        entry["rows"] = len(rows)
         return rows
 
     @property
