@@ -35,4 +35,6 @@ The limits are counted per server process, so with several servers a caller can 
 ## Tested
 2026-12-26, this image with 1 CPU, 2 GB and `VERCEL=1`, on a build machine: first page and complete alert list 1.9 seconds after start,
 answers in 0.1 to 0.3 seconds, 149 MB of memory, the eleventh request to change or ask something in a minute refused, and no start with a
-key or another mode. It has not run on Vercel itself yet.
+key or another mode. The same day it was deployed on Vercel at
+https://payment-agents-five.vercel.app and checked in a browser: every page loaded and the guided investigation gave the right answer.
+Replay sometimes failed there, for the reason under Limits.
