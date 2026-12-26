@@ -31,7 +31,9 @@ def _confidence(text: str) -> str:
 
 
 def structure(answer: str) -> dict:
-    lines = [ln.rstrip() for ln in (answer or "").splitlines() if ln.strip()]
+    # Claude writes light markdown: bold labels, # headings, * bullets, and the agent's name after the finding
+    text = re.sub(r"^\s*#+\s+", "", (answer or "").replace("**", ""), flags=re.M)
+    lines = [re.sub(r"^\s*[*-]\s+", "- ", ln).strip() for ln in text.splitlines() if ln.strip()]
     headline, findings, actions, caveats, notes, section = "", [], [], [], [], "findings"
     for ln in lines:
         low = ln.lower()
@@ -46,8 +48,8 @@ def structure(answer: str) -> dict:
             if section == "actions":
                 actions.append(body)
                 continue
-            m = re.match(r"\[([a-z_]+)\]\s*(.*)", body)
-            agent, text = (m.group(1), m.group(2)) if m else ("agent", body)
+            m = re.match(r"\[(?P<agent>[a-z_]+)\]\s*(?P<text>.*)", body) or re.fullmatch(r"(?P<text>.*?)\s*\[(?P<agent>[a-z_]+)\]\.?", body)
+            agent, text = (m["agent"], m["text"]) if m else ("agent", body)
             findings.append({"agent": agent, "text": text, "confidence": _confidence(text)})
         elif not headline and not findings and section == "findings":
             headline = ln.strip()
