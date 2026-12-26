@@ -20,6 +20,8 @@ from finagent.config import SETTINGS
 from finagent.data.store import get_store
 from finagent.events import Emitter
 from finagent.quality.review import RubricScore, confidence, grounding, judge, rubric, standin_judge
+from finagent.memory.store import Memory
+from finagent.runtime.checkpoints import get_checkpoints
 from finagent.security.audit import get_audit
 from finagent.security.gateway import RunScope, ToolGateway
 from finagent.security.guardrails import check_input, redact
@@ -42,6 +44,8 @@ async def run_single(question: str, emitter: Emitter | None = None, user: str = 
     provider = SETTINGS.resolved_llm
     audit = get_audit()
     t0 = time.perf_counter()
+    cp = get_checkpoints()
+    cp.start_run(run_id, "single", question)
     audit.write("run_start", run_id=run_id, user=user, question=question, provider=provider, pattern="single")
 
     with span("single.run", "CHAIN", inputs={"question": question}, run_id=run_id, provider=provider) as root:
@@ -58,6 +62,7 @@ async def run_single(question: str, emitter: Emitter | None = None, user: str = 
             await em.node("transaction_intel", "error", why)
             out = {"run_id": run_id, "pattern": "single", "blocked": True, "answer": f"Request blocked by guardrail: {why}",
                    "confidence": 0.0, "confidence_label": "n/a", "evidence": [], "mode": provider}
+            cp.finish(run_id, "blocked")
             await em.emit("final", **out)
             return out
 
@@ -100,7 +105,6 @@ async def run_single(question: str, emitter: Emitter | None = None, user: str = 
                 query_ids=[q for e in evidence for q in e["query_ids"]], redactions=redactions)
     await em.node("summary", "done", f"confidence {conf:.0%} ({label})")
     await em.emit("final", **{k: v for k, v in out.items() if k != "findings"})
-    from finagent.memory.store import Memory
-    from finagent.runtime.checkpoints import get_checkpoints
-    Memory(get_checkpoints()).record_episode(run_id, "single", question, out["answer"], [])
+    cp.finish(run_id, "completed" if r.status == "done" else "partial")
+    Memory(cp).record_episode(run_id, "single", question, out["answer"], [])
     return out

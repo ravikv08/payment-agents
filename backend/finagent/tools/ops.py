@@ -1,6 +1,7 @@
 """Settlement, compliance and root-cause tools. Same rules as registry.py: typed, templated, read-only."""
 from __future__ import annotations
 
+import asyncio
 from finagent.tools.registry import DAYS, LIMIT, ToolContext, ToolInputError, _r, tool
 
 DATE = {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$", "description": "Calendar day (UTC) as YYYY-MM-DD, e.g. 2026-11-20"}
@@ -40,15 +41,14 @@ async def settlement_summary(ctx: ToolContext, a: dict) -> dict:
       tables=("gold_settlement_recon", "merchants"))
 async def settlement_exceptions(ctx: ToolContext, a: dict) -> dict:
     p = {"start": ctx.start(a["days"])}
-    late = await ctx.sql(f"""SELECT CAST(settlement_date AS STRING) AS settlement_date, rail, COUNT(*) AS late_batches,
+    late, brk = await asyncio.gather(ctx.sql(f"""SELECT CAST(settlement_date AS STRING) AS settlement_date, rail, COUNT(*) AS late_batches,
               AVG(delay_hours) AS avg_delay_hours
             FROM {{gold_settlement_recon}} WHERE settlement_date >= CAST(:start AS DATE) AND delay_hours > 24
-            GROUP BY 1, 2 ORDER BY late_batches DESC, 1, 2 LIMIT {int(a['limit'])}""", p)
-    brk = await ctx.sql(f"""SELECT g.merchant_id, m.merchant_name, COUNT(*) AS short_batches, SUM(g.break_minor) AS break_minor,
+            GROUP BY 1, 2 ORDER BY late_batches DESC, 1, 2 LIMIT {int(a['limit'])}""", p), ctx.sql(f"""SELECT g.merchant_id, m.merchant_name, COUNT(*) AS short_batches, SUM(g.break_minor) AS break_minor,
               MIN(CAST(g.settlement_date AS STRING)) AS first_date, MAX(CAST(g.settlement_date AS STRING)) AS last_date
             FROM {{gold_settlement_recon}} g JOIN {{merchants}} m ON g.merchant_id = m.merchant_id
             WHERE g.settlement_date >= CAST(:start AS DATE) AND g.break_minor > 0
-            GROUP BY 1, 2 ORDER BY break_minor DESC, 1, 2 LIMIT {int(a['limit'])}""", p)
+            GROUP BY 1, 2 ORDER BY break_minor DESC, 1, 2 LIMIT {int(a['limit'])}""", p))
     return {"window_days": a["days"],
             "late_funding": [{**x, "avg_delay_hours": _r(x["avg_delay_hours"], 1)} for x in late],
             "reconciliation_breaks": [{k: v for k, v in x.items() if k != "break_minor"} | {"break_usd": _r(x["break_minor"] / 100, 2)}
@@ -61,10 +61,9 @@ async def settlement_exceptions(ctx: ToolContext, a: dict) -> dict:
       "shows what the rules caught: use structuring_candidates for transfers sized to avoid them.", {"days": DAYS}, tables=("compliance_screenings",))
 async def screening_summary(ctx: ToolContext, a: dict) -> dict:
     p = {"start": ctx.start(a["days"])}
-    rows = await ctx.sql("""SELECT rule_id, result, COUNT(*) AS n FROM {compliance_screenings}
-              WHERE screened_ts >= CAST(:start AS TIMESTAMP) GROUP BY 1, 2 ORDER BY n DESC, 1, 2""", p)
-    hits = await ctx.sql("""SELECT sender_id, COUNT(*) AS hits FROM {compliance_screenings}
-              WHERE screened_ts >= CAST(:start AS TIMESTAMP) AND result = 'hit' GROUP BY 1 ORDER BY hits DESC, 1, 2 LIMIT 10""", p)
+    rows, hits = await asyncio.gather(ctx.sql("""SELECT rule_id, result, COUNT(*) AS n FROM {compliance_screenings}
+              WHERE screened_ts >= CAST(:start AS TIMESTAMP) GROUP BY 1, 2 ORDER BY n DESC, 1, 2""", p), ctx.sql("""SELECT sender_id, COUNT(*) AS hits FROM {compliance_screenings}
+              WHERE screened_ts >= CAST(:start AS TIMESTAMP) AND result = 'hit' GROUP BY 1 ORDER BY hits DESC, 1, 2 LIMIT 10""", p))
     tot = sum(r["n"] for r in rows)
     return {"window_days": a["days"], "screenings": tot, "by_rule": rows, "sanctions_hit_senders": hits,
             "review_rate": _r(sum(r["n"] for r in rows if r["result"] == "review") / (tot or 1))}
@@ -274,27 +273,23 @@ async def business_signals(ctx: ToolContext, a: dict) -> dict:
     d = _parse(date, "day", a["day"])
     p = {"d": str(d), "d1": str(d + timedelta(days=1)), "w0": str(d - timedelta(days=6)), "b0": str(d - timedelta(days=34)),
          "l0": str(d - timedelta(days=7))}
-    breaks = await ctx.sql("""SELECT s.merchant_id AS entity, SUM(s.break_minor) AS break_minor, SUM(s.break_batches) AS break_batches,
+    breaks, late, disputes, latency, fraud = await asyncio.gather(ctx.sql("""SELECT s.merchant_id AS entity, SUM(s.break_minor) AS break_minor, SUM(s.break_batches) AS break_batches,
               SUM(s.expected_minor) AS expected_minor
-            FROM {gold_settlement_daily} s WHERE s.settlement_date = CAST(:d AS DATE) GROUP BY 1 HAVING SUM(s.break_minor) <> 0""", {k: p[k] for k in ['d']})
-    late = await ctx.sql("""SELECT s.rail AS entity, SUM(s.batches) AS batches, SUM(s.late_batches) AS late_batches,
+            FROM {gold_settlement_daily} s WHERE s.settlement_date = CAST(:d AS DATE) GROUP BY 1 HAVING SUM(s.break_minor) <> 0""", {k: p[k] for k in ['d']}), ctx.sql("""SELECT s.rail AS entity, SUM(s.batches) AS batches, SUM(s.late_batches) AS late_batches,
               SUM(s.expected_minor) AS expected_minor
-            FROM {gold_settlement_daily} s WHERE s.settlement_date = CAST(:d AS DATE) GROUP BY 1""", {k: p[k] for k in ['d']})
-    disputes = await ctx.sql("""SELECT c.merchant_id AS entity,
+            FROM {gold_settlement_daily} s WHERE s.settlement_date = CAST(:d AS DATE) GROUP BY 1""", {k: p[k] for k in ['d']}), ctx.sql("""SELECT c.merchant_id AS entity,
               SUM(CASE WHEN c.day >= CAST(:w0 AS DATE) THEN c.disputes ELSE 0 END) AS disputes_7d,
               SUM(CASE WHEN c.day < CAST(:w0 AS DATE) THEN c.disputes ELSE 0 END) / 4.0 AS weekly_baseline,
               SUM(CASE WHEN c.day >= CAST(:w0 AS DATE) THEN c.disputed_minor ELSE 0 END) AS disputed_minor_7d
             FROM {gold_chargeback_daily} c WHERE c.day >= CAST(:b0 AS DATE) AND c.day < CAST(:d1 AS DATE) GROUP BY 1
-            HAVING SUM(CASE WHEN c.day >= CAST(:w0 AS DATE) THEN c.disputes ELSE 0 END) >= 5""", {k: p[k] for k in ['b0', 'd1', 'w0']})
-    latency = await ctx.sql("""SELECT l.network AS entity, l.hour, MAX(l.p95_network_latency_ms) AS p95, SUM(l.responses) AS responses
+            HAVING SUM(CASE WHEN c.day >= CAST(:w0 AS DATE) THEN c.disputes ELSE 0 END) >= 5""", {k: p[k] for k in ['b0', 'd1', 'w0']}), ctx.sql("""SELECT l.network AS entity, l.hour, MAX(l.p95_network_latency_ms) AS p95, SUM(l.responses) AS responses
             FROM {gold_auth_latency_hourly} l WHERE l.hour >= CAST(:l0 AS TIMESTAMP) AND l.hour < CAST(:d1 AS TIMESTAMP)
-              AND l.network <> 'bank_rail' GROUP BY 1, 2""", {k: p[k] for k in ['d1', 'l0']}, max_rows=5000)
-    fraud = await ctx.sql("""SELECT g.merchant_id AS entity,
+              AND l.network <> 'bank_rail' GROUP BY 1, 2""", {k: p[k] for k in ['d1', 'l0']}, max_rows=5000), ctx.sql("""SELECT g.merchant_id AS entity,
               SUM(CASE WHEN g.hour >= CAST(:d AS TIMESTAMP) THEN g.fraud_loss_minor ELSE 0 END) AS loss_day,
               SUM(CASE WHEN g.hour < CAST(:d AS TIMESTAMP) THEN g.fraud_loss_minor ELSE 0 END) / 7.0 AS loss_baseline,
               SUM(CASE WHEN g.hour >= CAST(:d AS TIMESTAMP) THEN g.fraud_txns ELSE 0 END) AS fraud_txns_day
             FROM {gold_txn_hourly} g WHERE g.hour >= CAST(:l0 AS TIMESTAMP) AND g.hour < CAST(:d1 AS TIMESTAMP) GROUP BY 1
-            HAVING SUM(CASE WHEN g.hour >= CAST(:d AS TIMESTAMP) THEN g.fraud_loss_minor ELSE 0 END) > 0""", {k: p[k] for k in ['d', 'd1', 'l0']})
+            HAVING SUM(CASE WHEN g.hour >= CAST(:d AS TIMESTAMP) THEN g.fraud_loss_minor ELSE 0 END) > 0""", {k: p[k] for k in ['d', 'd1', 'l0']}))
     # latency: worst hour of the day per network vs the median of the same network's prior-7-day hourly p95
     lat_out = {}
     for net in {r["entity"] for r in latency}:

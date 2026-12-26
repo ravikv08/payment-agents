@@ -8,6 +8,7 @@ from typing import Any, Callable
 
 from finagent import llm
 from finagent.config import SETTINGS
+from finagent.errors import public
 from finagent.events import Emitter
 from finagent.security.gateway import AGENT_POLICY, POLICY_ERRORS, RunScope, ToolGateway, tables_for
 from finagent.security.identity import issue_token
@@ -121,10 +122,10 @@ class SpecialistAgent:
                     await self._standin(task, run_tool, on_event, res)
                     res.summary = self.narrate(task, res.findings)
             except (asyncio.TimeoutError, ConnectionError) as e:  # transient: let the task supervisor retry
-                await em.node(self.name, "retrying", f"{type(e).__name__}: {e}")
+                await em.node(self.name, "retrying", public(e, f"agent {self.name}"))
                 raise
             except Exception as e:  # noqa: BLE001 - one agent failing must not sink the run
-                res.status, res.error = "error", f"{type(e).__name__}: {e}"
+                res.status, res.error = "error", public(e, f"agent {self.name}")
             res.latency_ms = round(1000 * (time.perf_counter() - t0), 1)
             s.set_outputs({"status": res.status, "summary": res.summary, "error": res.error})
         await em.node(self.name, "done" if res.status == "done" else "error",

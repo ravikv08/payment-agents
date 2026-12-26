@@ -234,5 +234,5 @@ def test_events_are_persisted_and_replayable():
         assert [e["seq"] for e in rec["events"]] == list(range(len(live)))
         kinds = {e["kind"] for e in rec["events"]}
         assert {"topology", "plan", "node", "tool_call", "final"} <= kinds
-        assert c.get("/api/runs/not-a-run/events").status_code == 400
+        assert c.get("/api/runs/not-a-run/events").status_code == 422
         assert c.get("/api/runs/000000000000/events").status_code == 404

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
-import { useApi } from "@/lib/api";
+import { useEffect, useState } from "react";
+import { NO_ALERTS, useApi } from "@/lib/api";
 import { money, pct, when } from "@/lib/format";
 import { Card, Err, Evidence, Kpi, Loading, PageHead, Seg, Sev } from "@/components/ui";
 import { HealthRing, LineChart } from "@/components/charts";
@@ -11,11 +11,13 @@ const PERIODS = [["24h", "Last 24h"], ["7d", "7 days"], ["30d", "30 days"]] as [
 
 export default function Overview() {
   const [period, setPeriod] = useState("24h");
-  const brief = useApi<any>("/api/v1/briefing");
+  const [poll, setPoll] = useState(0);
+  const brief = useApi<any>("/api/v1/briefing", poll);
   const ov = useApi<any>(`/api/v1/overview?period=${period}`);
   const trend = useApi<any>("/api/v1/trend?metric=approval_rate&days=30");
   const [run, setRun] = useState<RunRequest | null>(null);
   const b = brief.data;
+  useEffect(() => { setPoll(b?.alerts_state === "checking" ? 3000 : 0); }, [b?.alerts_state]);
   const target = ov.data?.kpis?.find((k: any) => k.key === "approval_rate")?.target?.target_value;
 
   return (
@@ -54,7 +56,7 @@ export default function Overview() {
 
       <div className="grid g2">
         <Card title="Top risks" sub="Ranked by estimated business impact" right={<Link className="btn sm" href="/alerts/">All alerts</Link>}>
-          {!b ? <Loading /> : b.top_risks.length === 0 ? <div className="muted">No open risks.</div> : (
+          {!b ? <Loading /> : b.top_risks.length === 0 ? <div className="muted">{NO_ALERTS[b.alerts_state] ?? "No open risks."}</div> : (
             <div className="list">
               {b.top_risks.map((r: any) => (
                 <Link key={r.alert_id} href={`/alerts/?id=${encodeURIComponent(r.alert_id)}`} className="item">

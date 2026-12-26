@@ -13,12 +13,15 @@ dependencies = [
   "pyarrow>=16",
   "mlflow-skinny>=3.4",
   "pyyaml>=6",
+  "prometheus-client>=0.21",
 ]
 
 [project.optional-dependencies]
 databricks = ["databricks-sql-connector>=4.0", "databricks-sdk>=0.40"]
-dev = ["pytest>=8", "playwright>=1.45"]
+dev = ["pytest>=8", "pytest-cov>=6", "pytest-xdist>=3.6", "playwright>=1.45", "ruff>=0.8", "pip-audit>=2.7"]
 graph = ["neo4j>=5.20"]
+langgraph = ["langgraph>=1.3", "langgraph-checkpoint-sqlite>=3.2"]
+postgres = ["psycopg[binary]>=3.2", "langgraph-checkpoint-postgres>=3.3"]
 tracing = ["mlflow>=3.4"]
 
 [tool.pytest.ini_options]
@@ -27,3 +30,26 @@ testpaths = ["tests"]
 
 [tool.setuptools.packages.find]
 include = ["finagent*"]
+
+[tool.ruff]
+line-length = 160
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E9", "F", "B", "S", "ASYNC"]
+ignore = [
+  "S608",  # SQL is built from fixed templates and checked names; values are always bound (tests/test_data_foundation.py)
+  "S603",  # subprocess with a fixed argument list, no shell
+  "B905",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "B", "ASYNC"]
+"scripts/*" = ["S", "ASYNC"]
+"evals/*" = ["S", "ASYNC", "F401", "B904"]
+"finagent/quality/review.py" = ["B033"]
+"finagent/config.py" = ["S105"]  # the local default is refused when the data backend is Databricks
+"qa/*" = ["S"]
+
+[tool.coverage.run]
+omit = ["finagent/llm.py"]  # needs a live Claude key; measured by the live evals, not by unit tests

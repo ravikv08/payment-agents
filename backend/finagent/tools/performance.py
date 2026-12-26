@@ -7,6 +7,7 @@ processor fees) / merchant fees, the same definition as analytics._ratios (the C
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta
 
 from finagent.tools.registry import DAYS, LIMIT, ToolContext, _r, tool
@@ -69,10 +70,10 @@ def _ts(v) -> datetime:
       tables=("gold_txn_hourly", "gold_auth_latency_hourly", "network_status_events"))
 async def network_performance(ctx: ToolContext, a: dict) -> dict:
     days = a["days"]
-    by = await _grouped(ctx, "g.network", days)
-    lat = await _latency(ctx, "a.network", days)
-    ev = await ctx.sql("""SELECT status_event_id, network_id, status, summary, start_ts, end_ts FROM {network_status_events}
-              WHERE end_ts >= CAST(:cur AS TIMESTAMP) ORDER BY start_ts""", {"cur": ctx.start(days)})
+    by, lat, ev = await asyncio.gather(
+        _grouped(ctx, "g.network", days), _latency(ctx, "a.network", days),
+        ctx.sql("""SELECT status_event_id, network_id, status, summary, start_ts, end_ts FROM {network_status_events}
+              WHERE end_ts >= CAST(:cur AS TIMESTAMP) ORDER BY start_ts""", {"cur": ctx.start(days)}))
     w0, w1 = ctx.anchor - timedelta(days=days), ctx.anchor
     minutes = days * 24 * 60
     nets = []
@@ -100,8 +101,7 @@ async def network_performance(ctx: ToolContext, a: dict) -> dict:
       tables=("gold_txn_hourly", "gold_auth_latency_hourly"))
 async def processor_performance(ctx: ToolContext, a: dict) -> dict:
     days = a["days"]
-    by = await _grouped(ctx, "g.processor_id", days)
-    lat = await _latency(ctx, "a.processor_id", days)
+    by, lat = await asyncio.gather(_grouped(ctx, "g.processor_id", days), _latency(ctx, "a.processor_id", days))
     out = []
     for p, w in sorted(by.items()):
         cur, base = rates(w.get("cur")), rates(w.get("base"))
@@ -122,8 +122,7 @@ async def processor_performance(ctx: ToolContext, a: dict) -> dict:
       tables=("gold_txn_hourly",))
 async def revenue_summary(ctx: ToolContext, a: dict) -> dict:
     days = a["days"]
-    tot = await _grouped(ctx, "'all'", days)
-    prod = await _grouped(ctx, "g.txn_type", days)
+    tot, prod = await asyncio.gather(_grouped(ctx, "'all'", days), _grouped(ctx, "g.txn_type", days))
     cur, base = rates(tot.get("all", {}).get("cur")), rates(tot.get("all", {}).get("base"))
     strip = ("revenue_minor", "cost_minor", "decline_91_rate", "decline_96_rate")
 
@@ -152,11 +151,13 @@ async def merchant_profitability(ctx: ToolContext, a: dict) -> dict:
               WHERE g.hour >= CAST(:cur AS TIMESTAMP) GROUP BY 1, 2, 3, 4"""
     p = {"cur": ctx.start(a["days"])}
     n = int(a["limit"])
-    top = await ctx.sql(f"SELECT * FROM ({per}) x ORDER BY net_minor DESC, merchant_id LIMIT {n}", p)
-    low = await ctx.sql(f"""SELECT * FROM ({per}) x WHERE txns >= 50 AND revenue_minor > 0
-              ORDER BY CAST(net_minor AS DOUBLE) / revenue_minor, merchant_id LIMIT {n}""", p)
-    tot = (await ctx.sql(f"""SELECT COUNT(*) AS merchants, SUM(net_minor) AS net_minor,
-              SUM(CASE WHEN net_minor < 0 THEN 1 ELSE 0 END) AS negative FROM ({per}) x""", p))[0]
+    top, low, tot = await asyncio.gather(
+        ctx.sql(f"SELECT * FROM ({per}) x ORDER BY net_minor DESC, merchant_id LIMIT {n}", p),
+        ctx.sql(f"""SELECT * FROM ({per}) x WHERE txns >= 50 AND revenue_minor > 0
+              ORDER BY CAST(net_minor AS DOUBLE) / revenue_minor, merchant_id LIMIT {n}""", p),
+        ctx.sql(f"""SELECT COUNT(*) AS merchants, SUM(net_minor) AS net_minor,
+              SUM(CASE WHEN net_minor < 0 THEN 1 ELSE 0 END) AS negative FROM ({per}) x""", p))
+    tot = tot[0]
     tot_net = tot["net_minor"] or 0
 
     def row(r: dict) -> dict:

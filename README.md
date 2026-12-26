@@ -22,6 +22,7 @@ for a **hypothetical** push-to-card / account-to-account / card-issuing processo
 | Spark foundation job + bundle | Written, **not yet run** | `databricks.yml`, `databricks/jobs/` |
 | Claude mode | Implemented, **not yet run** with a key | `backend/finagent/llm.py` |
 | Multi-agent orchestrator (Phase 2) | Done, local | 6 specialists + report on a checkpointed dependency graph; durable tasks with idempotency, timeout, retry, cancellation, restart recovery |
+| LangGraph engine (optional) | Done, local; same answers as the built-in engine, plus follow-up questions | `FINAGENT_ORCHESTRATOR=langgraph`, docs/LANGGRAPH.md |
 | Single vs multi-agent benchmark | Done, local | `python -m evals.benchmark`; results in docs/EVALUATION.md |
 | Recursive root-cause investigator (Phase 3) | Done, local | depth ≤ 3, budgets, repeated-query detection, evidence tree; finds PRC02 (corroborated) and Apple Pay → ISS06 (hypothesis) |
 | Persistent monitor (Phase 3) | Done, local | dedup alerts, pause/resume, restart recovery (`kill -9` tested); recall 3/3 in-scope labels on a 14-day replay |
@@ -35,6 +36,8 @@ for a **hypothetical** push-to-card / account-to-account / card-issuing processo
 | Docker image (Phase 4e) | Done, built and run | `docker compose up --build`; multi-stage (Next.js build → Python); health check, non-root user |
 | Payments ontology + knowledge graph (Phase 5) | Done, local | ontology mapped to tables, graph built from it, 4 typed graph tools + Knowledge Graph agent, abstention, Neo4j export parity-checked; see docs/KNOWLEDGE_GRAPH.md |
 | Tool design review | Done, local; Claude tool use not measured | tools revised against Anthropic's tool-writing guide, `make tool-eval`; see docs/TOOL_DESIGN.md |
+| Walkthrough: follow one request through every component | Done | `make trace Q="..."`, docs/WALKTHROUGH.md |
+| Production readiness: quality gates, QA agent, access per user, limits, metrics (Phase 7) | Done, local and against the warehouse; **not deployed** | `make gate`, docs/QUALITY_GATES.md |
 | Live ingestion simulator (Phase 4) | Done, local, **simulated** | `make live`; 5 incident scenarios; batches land in bronze → silver → gold on a private DB copy and trigger the monitor |
 
 **Local mode is clearly labelled.** Without Databricks or Claude credentials the app runs on DuckDB with a
@@ -90,4 +93,4 @@ databricks.yml   Declarative Automation Bundle (foundation job + app)
 docs/            ARCHITECTURE, IMPLEMENTATION_PLAN, DATA_MODEL, SECURITY, EVALUATION, DEMO_GUIDE, INTERVIEW_GUIDE
 ```
 
-Read next: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Read next: [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md), [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

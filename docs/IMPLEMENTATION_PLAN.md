@@ -75,12 +75,18 @@ optional Neo4j Community export (parity-checked). See docs/KNOWLEDGE_GRAPH.md.
 - 6b in progress: per-agent service principals and grants **applied and checked on the warehouse** (suite 126/136, 41/41
   fact answers identical to local); MLflow tracing on Databricks **working**; Genie Data
   Chat **live**, 15/15 test questions match reference SQL. NVIDIA Auto Ontology **measured** as a switchable mode; the curated ontology stays the default (docs/ONTOLOGY_COMPARISON.md). Next: live Claude
-  measurements. Later: Databricks App + bundle deploy, managed MCP, LangGraph option.
+  measurements. LangGraph **added** as a switchable second engine with follow-up questions
+  (docs/LANGGRAPH.md). Later: Databricks App + bundle deploy, managed MCP.
+
+## Phase 7: Production readiness: **quality gates done; not deployed**
+Access per user, privacy of questions, safe errors, capacity limits, readiness, metrics, audit copy and retention, with
+one go/no-go gate for pull requests and releases. Decisions, measurements and what still blocks a production deployment:
+docs/QUALITY_GATES.md.
 
 ## Open decisions (need the person)
 | Decision | Default until decided |
 |---|---|
-| Databricks workspace, catalog, SQL warehouse, budget | Local DuckDB; bundle targets `finagent_poc.payments` |
+| Databricks workspace, catalog, SQL warehouse, budget | Local DuckDB; bundle targets `workspace.finagent` |
 | Claude credential (as a Databricks secret) | Deterministic stand-in, labelled |
 | State store | SQLite locally; Postgres (or Lakebase) when deployed |
 | Final metric definitions | `finagent/data/metrics.py` (reviewable) |

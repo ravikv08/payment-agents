@@ -3,6 +3,8 @@
 Tables
   runs(run_id, pattern, question, status, created_at, updated_at)
   checkpoints(run_id, seq, node, state_json, created_at)   -- full state after every completed node
+  conversations(run_id, thread_id, user_id)                 -- LangGraph runs only; its own state is stored separately
+  run_owners(run_id, user_id, shared)                       -- who started a run; shared = evidence on a team alert
   monitor_state(monitor_id, state_json, updated_at)         -- monitoring agent cursor, incidents, cooldowns
 
 A crashed or interrupted run resumes from its last checkpoint: completed nodes are not re-run (no duplicate
@@ -28,7 +30,9 @@ class CheckpointStore(Protocol):
     def finish(self, run_id: str, status: str) -> None: ...
     def latest(self, run_id: str) -> dict | None: ...
     def run_info(self, run_id: str) -> dict | None: ...
-    def list_runs(self, limit: int = 20) -> list[dict]: ...
+    def list_runs(self, limit: int = 20, user: str | None = None) -> list[dict]: ...
+    def link_conversation(self, run_id: str, thread_id: str, user: str) -> None: ...
+    def conversation(self, run_id: str) -> dict | None: ...
     def append_event(self, run_id: str, seq: int, ev: dict) -> None: ...
     def events(self, run_id: str) -> list[dict]: ...
     def save_monitor(self, monitor_id: str, state: dict) -> None: ...
@@ -42,6 +46,8 @@ DDL = [
          created_at DOUBLE PRECISION, PRIMARY KEY (run_id, seq))""",
     """CREATE TABLE IF NOT EXISTS run_events (run_id TEXT, seq INTEGER, kind TEXT, event_json TEXT,
          PRIMARY KEY (run_id, seq))""",
+    """CREATE TABLE IF NOT EXISTS conversations (run_id TEXT PRIMARY KEY, thread_id TEXT, user_id TEXT)""",
+    """CREATE TABLE IF NOT EXISTS run_owners (run_id TEXT PRIMARY KEY, user_id TEXT, shared INTEGER)""",
     """CREATE TABLE IF NOT EXISTS monitor_state (monitor_id TEXT PRIMARY KEY, state_json TEXT, updated_at DOUBLE PRECISION)""",
 ]
 
@@ -77,10 +83,31 @@ class _SQLBase:
         rows = self._exec(self._q("SELECT run_id, pattern, question, status, created_at, updated_at FROM runs WHERE run_id = ?"), (run_id,), True)
         return dict(zip(["run_id", "pattern", "question", "status", "created_at", "updated_at"], rows[0])) if rows else None
 
-    def list_runs(self, limit=20):
-        rows = self._exec(self._q("SELECT run_id, pattern, question, status, created_at, updated_at FROM runs ORDER BY created_at DESC LIMIT ?"),
-                          (limit,), True)
+    def list_runs(self, limit=20, user=None):
+        """Newest runs; with `user`, only theirs and the shared ones."""
+        seen = "" if user is None else "WHERE o.shared = 1 OR o.user_id = ? "
+        rows = self._exec(self._q("SELECT r.run_id, pattern, question, status, created_at, updated_at FROM runs r LEFT JOIN run_owners o "
+                                  f"ON o.run_id = r.run_id {seen}ORDER BY created_at DESC LIMIT ?"), ((limit,) if user is None else (user, limit)), True)
         return [dict(zip(["run_id", "pattern", "question", "status", "created_at", "updated_at"], r)) for r in rows]
+
+    def set_owner(self, run_id, user, shared=False):
+        self._exec(self._q("INSERT INTO run_owners VALUES (?, ?, ?) ON CONFLICT (run_id) DO NOTHING"), (run_id, user, int(shared)))
+
+    def owner(self, run_id):
+        rows = self._exec(self._q("SELECT user_id, shared FROM run_owners WHERE run_id = ?"), (run_id,), True)
+        return {"user": rows[0][0], "shared": bool(rows[0][1])} if rows else None
+
+    def link_conversation(self, run_id, thread_id, user):
+        """LangGraph runs only: which conversation a run belongs to, and whose it is."""
+        self._exec(self._q("INSERT INTO conversations VALUES (?, ?, ?) ON CONFLICT (run_id) DO NOTHING"), (run_id, thread_id, user))
+
+    def conversation(self, run_id):
+        rows = self._exec(self._q("SELECT thread_id, user_id FROM conversations WHERE run_id = ?"), (run_id,), True)
+        if not rows:
+            return None
+        last = self._exec(self._q("SELECT c.run_id FROM conversations c JOIN runs r ON r.run_id = c.run_id WHERE c.thread_id = ? "
+                                  "ORDER BY r.created_at DESC LIMIT 1"), (rows[0][0],), True)
+        return {"thread_id": rows[0][0], "user": rows[0][1], "latest_run": last[0][0] if last else None}
 
     def append_event(self, run_id, seq, ev):
         """Durable execution log: every event the UI saw, in order, for exact replay (no re-execution)."""
@@ -105,7 +132,12 @@ class SQLiteCheckpointStore(_SQLBase):
 
     def __init__(self, path: str | Path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.path = Path(path)
         self._con = sqlite3.connect(str(path), check_same_thread=False)
+        # Write-ahead log: a commit survives a crash of this process without waiting for the disk. A run commits about 50 times,
+        # and that wait was half its time. Only a power cut can lose the last commits; Postgres is the store for production.
+        self._con.execute("PRAGMA journal_mode = WAL")
+        self._con.execute("PRAGMA synchronous = NORMAL")
         self._lock = threading.Lock()
         for d in DDL:
             self._exec(d.replace("DOUBLE PRECISION", "REAL"))
@@ -114,7 +146,8 @@ class SQLiteCheckpointStore(_SQLBase):
         with self._lock:
             cur = self._con.execute(sql, args)
             out = cur.fetchall() if fetch else None
-            self._con.commit()
+            if self._con.in_transaction:
+                self._con.commit()
             return out
 
 
@@ -125,6 +158,7 @@ class PostgresCheckpointStore(_SQLBase):
     def __init__(self, dsn: str):
         import psycopg
 
+        self.dsn = dsn
         self._con = psycopg.connect(dsn, autocommit=True)
         self._lock = threading.Lock()
         for d in DDL:

@@ -69,11 +69,18 @@ export default function Studio() {
   const [slow, setSlow] = useState(false);
   const [req, setReq] = useState<RunRequest | null>(null);
   const [replay, setReplay] = useState<string | null>(null);
-  const go = (question = q, p: P = pattern) => {
+  const [engine, setEngine] = useState<"custom" | "langgraph" | null>(null);  // null: the server's default
+  const [thread, setThread] = useState<string | null>(null);  // the LangGraph conversation a follow-up continues
+  const [next, setNext] = useState("");
+  const health = useApi<any>("/api/health");
+  const eng = engine ?? health.data?.orchestrator ?? "custom";
+  const go = (question = q, p: P = pattern, thread_id?: string) => {
     if (!question.trim() || p === "monitor") return;
-    setReplay(null);
-    setReq({ question: question.trim(), pattern: p as any, slow_motion: slow ? 0.6 : 0 });
+    setReplay(null); setNext(""); setThread(null);
+    setReq({ question: question.trim(), pattern: p as any, slow_motion: slow ? 0.6 : 0,
+             ...(p === "orchestrator" ? { engine: eng, thread_id } : {}) });
   };
+  const done = (f: any) => { runs.reload(); setThread((t) => (f.engine === "langgraph" ? f.thread_id : t)); };
   return (
     <>
       <PageHead title="Agent Studio" sub="Ask a question and watch the real execution tree: which agents the orchestrator chose and why the others were skipped, their dependencies, governed tool calls, query ids, quality gates and the grounded summary. Replay any recorded run." />
@@ -82,6 +89,9 @@ export default function Studio() {
           <div className="row"><Seg value={pattern} options={PATTERNS} onChange={(p: P) => { setPattern(p); }} label="Pattern" />
             {pattern !== "monitor" && <label className="small muted row"><input type="checkbox" checked={slow} onChange={(e) => setSlow(e.target.checked)} /> slow motion (server paces events)</label>}</div>
           <div className="small faint">{HELP[pattern]}</div>
+          {pattern === "orchestrator" && <div className="row small muted">
+            <Seg value={eng} options={[["custom", "Built-in engine"], ["langgraph", "LangGraph"]] as any} onChange={setEngine} label="Engine" />
+            {eng === "langgraph" ? "Same agents and checks. Remembers your earlier questions, so you can ask a follow-up." : "The default. Each question stands alone."}</div>}
           {pattern !== "monitor" && <>
             <textarea rows={2} value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. Give me a full end-to-end Apple Wallet health report for the last 7 days"
               onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) go(); }} />
@@ -92,7 +102,12 @@ export default function Studio() {
       </Card>
       <div className="sp" />
       {pattern === "monitor" ? <Card title="Persistent monitor" sub="Built from the monitor's checkpointed state and alert episodes (not a simulation of its loop)"><MonitorTree /></Card>
-        : (req || replay) && <Card title={replay ? "Recorded run" : "Run"}><AgentRun key={replay ?? "live"} req={replay ? null : req} replayRunId={replay} onDone={() => runs.reload()} /></Card>}
+        : (req || replay) && <Card title={replay ? "Recorded run" : "Run"}><AgentRun key={replay ?? "live"} req={replay ? null : req} replayRunId={replay} onDone={done} />
+          {thread && !replay && <div className="stack" style={{ marginTop: 12, gap: 6 }}>
+            <label className="small muted" htmlFor="follow">Ask a follow-up. Only the topic, period and wallet carry over; every figure is looked up again.</label>
+            <div className="row"><input id="follow" type="text" maxLength={2000} style={{ flex: 1 }} value={next} onChange={(e) => setNext(e.target.value)} placeholder="And for Google Pay?"
+              onKeyDown={(e) => { if (e.key === "Enter") go(next, "orchestrator", thread); }} />
+              <button className="btn" onClick={() => go(next, "orchestrator", thread)}>Ask</button></div></div>}</Card>}
       <div className="sp" />
       <Card title="Recent runs" sub="Durable run records. Replay re-renders the recorded event log; nothing is re-executed.">
         <table className="t small"><thead><tr><th>Run</th><th>Pattern</th><th>Question</th><th>Status</th><th /></tr></thead>

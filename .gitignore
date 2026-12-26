@@ -7,6 +7,7 @@ backend/data/*.building
 backend/data/scale_*/
 backend/data/audit.jsonl
 backend/data/checkpoints.db
+backend/data/*.langgraph.db*
 backend/data/last_eval.json
 backend/data/tool_eval.json
 backend/data/planner_eval_*.json
@@ -26,3 +27,5 @@ backend/data/neo4j_parity.json
 *.egg-info/
 backend/data/databricks_deploy_manifest.json
 backend/data/parity.json
+backend/qa/out/
+backend/.coverage

@@ -11,7 +11,6 @@ from datetime import timedelta
 from pathlib import Path
 
 import duckdb
-import pandas as pd
 import pytest
 
 from finagent import analytics

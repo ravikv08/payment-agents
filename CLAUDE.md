@@ -21,9 +21,16 @@ Requirements baseline: the FinAgent Intelligence PRD (summarised in docs/IMPLEME
   them in full (billed, each with a spend cap). Every other eval uses the stand-in unless `FINAGENT_LLM=auto`, even when a key is set
 - `make dbx-identities` / `dbx-trace` / `dbx-genie` Databricks principals and grants, trace check, Data Chat space
 - `make ontology-compare` curated vs NVIDIA Auto Ontology (docs/ONTOLOGY_COMPARISON.md); `FINAGENT_ONTOLOGY=nvidia` switches planner context
+- `FINAGENT_ORCHESTRATOR=langgraph` switches the orchestrator engine (docs/LANGGRAPH.md). Both engines share the stages in
+  `OrchestratorRun`: change behaviour there, never in one engine. `python scripts/compare_orchestrators.py` checks they agree
+- `make trace Q="..."` prints one request step by step; docs/WALKTHROUGH.md quotes it and `tests/test_walkthrough.py` checks the answers
+- `make gate` quality gates a PR must pass (docs/QUALITY_GATES.md), `make gate-release` before a deployment; `make lock` after changing
+  dependencies. Never lower a threshold or add to `qa/baseline.json` to get a pass. A deployment needs the owner's approval, also after a GO
 - `make docs` regenerate docs/DATA_MODEL.md from code after changing schema, metrics or anomalies
 
 ## Conventions
+- New API route: take the user from `app.platform` (`User`, or `OperatorUser` for shared controls) and check `run_access` for anything
+  about a run. Raise `finagent.errors.UserError` for text a user should read; any other exception is shown only by type.
 - Prefer deterministic code; the LLM plans and explains, SQL computes.
 - New metric: add to `finagent/data/metrics.py`, add a pandas recomputation to `tests/test_data_foundation.py`, run `make docs`.
 - New tool: declare its tables, schema with enums/patterns, grant it in AGENT_POLICY, run `make docs`, add a denial test.

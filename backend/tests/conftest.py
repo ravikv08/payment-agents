@@ -29,3 +29,17 @@ def _hermetic_run_state(tmp_path):
     cpmod.set_checkpoints(SQLiteCheckpointStore(tmp_path / "cp.db"))
     yield
     cpmod.set_checkpoints(old)
+
+
+@pytest.fixture
+def settings():
+    """Change frozen settings for one test: settings(auth="proxy", max_runs=2)."""
+    old = {}
+
+    def change(**kw):
+        for k, v in kw.items():
+            old.setdefault(k, getattr(SETTINGS, k))
+            object.__setattr__(SETTINGS, k, v)
+    yield change
+    for k, v in old.items():
+        object.__setattr__(SETTINGS, k, v)

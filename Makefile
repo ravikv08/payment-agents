@@ -74,3 +74,15 @@ ontology-build:  ## NVIDIA Auto Ontology: AO_SRC=/path/to/auto-ontology make ont
 	backend/scripts/auto_ontology/build.sh
 ontology-compare:
 	cd backend && $(PY) scripts/auto_ontology/compare.py
+.PHONY: trace
+trace:  ## follow one question through every component: make trace Q="..." [THEN="follow-up"] [SQL=1]
+	cd backend && $(PY) scripts/trace_request.py "$(Q)" $(if $(THEN),--then "$(THEN)") $(if $(SQL),--sql)
+
+.PHONY: gate gate-release lock
+gate:  ## every check a pull request must pass; report in backend/qa/out/report.md
+	cd backend && $(PY) -m qa.gates pr
+gate-release:  ## the same plus the container image and the Databricks workspace; needs Docker and DATABRICKS_*
+	cd backend && $(PY) -m qa.gates release
+lock:  ## pin every dependency with hashes after changing pyproject.toml
+	cd backend && uv pip compile pyproject.toml --extra databricks --extra langgraph --extra postgres --universal --python-version 3.11 --generate-hashes -q --custom-compile-command "make lock" -o requirements.txt
+	cd backend && uv pip compile pyproject.toml --extra databricks --extra langgraph --extra postgres --extra dev --extra graph --universal --python-version 3.11 --generate-hashes -q --custom-compile-command "make lock" -c requirements.txt -o requirements-dev.txt
