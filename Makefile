@@ -84,5 +84,5 @@ gate:  ## every check a pull request must pass; report in backend/qa/out/report.
 gate-release:  ## the same plus the container image and the Databricks workspace; needs Docker and DATABRICKS_*
 	cd backend && $(PY) -m qa.gates release
 lock:  ## pin every dependency with hashes after changing pyproject.toml
-	cd backend && uv pip compile pyproject.toml --extra databricks --extra langgraph --extra postgres --universal --python-version 3.11 --generate-hashes -q --custom-compile-command "make lock" -o requirements.txt
-	cd backend && uv pip compile pyproject.toml --extra databricks --extra langgraph --extra postgres --extra dev --extra graph --universal --python-version 3.11 --generate-hashes -q --custom-compile-command "make lock" -c requirements.txt -o requirements-dev.txt
+	cd backend && uv pip compile pyproject.toml --extra databricks --extra postgres --universal --python-version 3.11 --generate-hashes -q --custom-compile-command "make lock" -o requirements.txt
+	cd backend && uv pip compile pyproject.toml --extra databricks --extra postgres --extra dev --extra graph --universal --python-version 3.11 --generate-hashes -q --custom-compile-command "make lock" -c requirements.txt -o requirements-dev.txt

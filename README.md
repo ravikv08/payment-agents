@@ -59,6 +59,8 @@ make -C .. test
 make -C .. ui
 make -C .. run
 ```
+After a `git pull`, run the `pip install` and `make data` lines again: a new version can need new packages or tables.
+
 Then open http://localhost:8000. `make data` builds 100k synthetic transactions (~8 s); `make test` runs 155 tests;
 `make ui` builds the Command Center (needs Node 20+; `brew install node`). Use `make live` instead of `make run`
 to start the simulated live feed: batches land every 3 s and you can inject incidents from the Live Payment Health page.

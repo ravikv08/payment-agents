@@ -45,6 +45,7 @@ GATES = (
     Gate("dependencies", "Versions are locked and none has a known vulnerability",
          ((PY, "-m", "qa.checks", "locks"), (PY, "-m", "pip_audit", "-r", "requirements.txt", "--require-hashes", "--disable-pip", "--progress-spinner", "off"),
           ("npm", "--prefix", "../frontend", "audit", "--omit=dev", "--audit-level=high")), 0),
+    Gate("quick-start", "The README's install line gives a new user everything a question and a follow-up need", ((PY, "-m", "qa.quickstart"),), 0),
     Gate("ui-build", "The web app type-checks and builds", (("npx", "tsc", "--noEmit"), ("npx", "next", "build")), 0, REPO / "frontend"),
     Gate("tests", f"Unit, integration and security tests pass and cover at least {COVERAGE_FLOOR}% of the code",
          ((PY, "-m", "pytest", "-q", "-n", "3", "--cov=app", "--cov=finagent", "--cov-report=term:skip-covered", f"--cov-fail-under={COVERAGE_FLOOR}"),), 1),
