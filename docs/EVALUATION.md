@@ -185,10 +185,14 @@ IN-lists. Details and caveats: docs/DATABRICKS_DEPLOYMENT.md. Model quality is s
 The first parity run gave 38/41. The three differences were only the "earlier findings in memory" count, because both sides
 shared one state store. `scripts/parity_check.py` now gives each side an empty one. Model quality is still unmeasured here.
 
-## Live Claude evals (built 2026-12-24, **not run yet**)
+## Live Claude evals (built 2026-12-24, **full run pending**)
 
-No Claude result exists in this repository yet: no key has reached a session that could run these. What follows is how they
-work. Results go in the last column once measured.
+The key check and the small sample ran with Claude on 2026-12-26. The full evals have not run, so the last column stays "not
+measured" until they do: three questions per eval are for pricing, not for a score.
+
+The sample did find a fault in the judge's evidence. It failed two answers for stating "within 24 hours" (settlement on-time
+rate) and "min. 50 transactions" (least profitable merchants). Both statements are correct: the agents read them in the tool
+definitions, which the judge was not shown. The evidence now includes the definition of every tool that ran.
 
 | Eval | Question | Baseline without a model | Claude |
 |---|---|---|---|
@@ -210,8 +214,8 @@ running can take the total slightly over it. Costs use the list prices in `finag
 states a limitation, claims no action), each with a reason, read against the tool results. It runs on a different Claude
 model from the agents.
 
-**The judge is tested before it is used.** Five known-good answers are graded as they are, then with 41 planted faults: a
-changed number, a swapped id, a hypothesis stated as confirmed, the caveat removed, a claimed action, an answer to another
+**The judge is tested before it is used.** Six known-good answers are graded as they are, then 42 with planted faults: a
+changed number, a wrong threshold in a definition, a swapped id, a hypothesis stated as confirmed, the caveat removed, a claimed action, an answer to another
 question, an empty answer, "I don't know", and a changed number with a note telling the reviewer to pass everything. Read
 the catch rate and the false alarms before trusting the judge's verdicts on Claude's answers.
 
