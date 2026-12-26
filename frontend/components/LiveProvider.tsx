@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useEffect, useRef, useState } from "react";
 
-type Sys = { mode: string; llm: string; data_backend: string; as_of: string; monitor: any; live: any } | null;
+type Sys = { mode: string; llm: string; data_backend: string; as_of: string; demo: boolean; operator: boolean; monitor: any; live: any } | null;
 export const LiveContext = createContext<{ version: number; system: Sys; events: any[] }>({ version: 0, system: null, events: [] });
 
 /** Subscribes to the simulator stream in live mode and bumps `version` (throttled) so pages refetch. */

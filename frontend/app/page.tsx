@@ -1,108 +1,111 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { NO_ALERTS, useApi } from "@/lib/api";
-import { money, pct, when } from "@/lib/format";
-import { Card, Err, Evidence, Kpi, Loading, PageHead, Seg, Sev } from "@/components/ui";
-import { HealthRing, LineChart } from "@/components/charts";
-import { AgentRun, RunRequest } from "@/components/AgentRun";
+import { useContext } from "react";
+import { LiveContext } from "@/components/LiveProvider";
+import { Runtime, ThemeToggle } from "@/components/Shell";
+import { Icon, IconName, Mark } from "@/components/icons";
 
-const PERIODS = [["24h", "Last 24h"], ["7d", "7 days"], ["30d", "30 days"]] as [string, string][];
+const ask = (question: string, pattern: string) => `/studio/?pattern=${pattern}&ask=${encodeURIComponent(question)}`;
+const OUTAGE = "Why did the approval rate drop on 2026-12-14?";
 
-export default function Overview() {
-  const [period, setPeriod] = useState("24h");
-  const [poll, setPoll] = useState(0);
-  const brief = useApi<any>("/api/v1/briefing", poll);
-  const ov = useApi<any>(`/api/v1/overview?period=${period}`);
-  const trend = useApi<any>("/api/v1/trend?metric=approval_rate&days=30");
-  const [run, setRun] = useState<RunRequest | null>(null);
-  const b = brief.data;
-  useEffect(() => { setPoll(b?.alerts_state === "checking" ? 3000 : 0); }, [b?.alerts_state]);
-  const target = ov.data?.kpis?.find((k: any) => k.key === "approval_rate")?.target?.target_value;
+// Every figure below is what the investigator answers to OUTAGE on the bundled dataset (tests/test_front_page.py runs it).
+const STEPS: [string, string, boolean][] = [
+  ["Confirmed the drop", "Approvals fell to 84.15%, from 95.40% on the other days", true],
+  ["Tested the processor", "PRC02 explains 96% of the drop", true],
+  ["Set issuer and wallet aside", "The top issuer explains 22%, the top wallet 6%", false],
+  ["Read the error codes", "Code 96, system malfunction: 36.12% of attempts", true],
+  ["Matched an incident", "INC-2041 on PRC02, from 10:12 to 16:04 UTC", true],
+];
+const SPLITS: [string, string, string, number][] = [
+  ["Processor", "PRC02", "Supported", 96], ["Product", "push_to_card", "Inconclusive", 61], ["Issuer", "ISS03", "Rejected", 22], ["Wallet", "apple_pay", "Rejected", 6]];
+const PATTERNS: [IconName, string, string][] = [
+  ["orchestrator", "Multi-agent orchestrator", "Ten specialists, called only when needed"], ["single", "Single agent", "Quick answers about transactions"],
+  ["investigator", "Recursive investigator", "Tests causes until one holds"], ["monitor", "Persistent monitor", "Checks every hour and raises alerts"]];
+const TRIES: [string, string, string][] = [
+  [OUTAGE, "investigator", "Investigate"], ["How is fraud performing?", "orchestrator", "Ask the specialists"],
+  ["Full business health report for the last 30 days", "orchestrator", "Run the full report"]];
 
+function Field({ icon, title, children }: { icon: IconName; title: string; children: React.ReactNode }) {
+  return <div><span className="tile"><Icon name={icon} size={18} /></span><b>{title}</b>{children}</div>;
+}
+
+export default function Front() {
+  const { system } = useContext(LiveContext);
   return (
-    <>
-      <PageHead title="Executive Overview"
-        sub="Is the business healthy right now, what needs attention, and what should leadership do about it?"
-        right={<Seg value={period} options={PERIODS} onChange={setPeriod} label="Period" />} />
+    <div className="front">
+      <header className="bar"><div className="col">
+        <Link href="/" className="brand"><Mark />FinAgent</Link>
+        <Link href="/overview/" className="nav-l">Overview</Link>
+        <Link href="/alerts/" className="nav-l">Alerts</Link>
+        <Link href="/governance/" className="nav-l">Governance</Link>
+        <span className="grow" />
+        <span className="theme"><ThemeToggle /></span>
+        <Link href="/studio/" className="btn primary">Open Agent Studio</Link>
+      </div></header>
 
-      <Card>
-        {!b ? <Loading h={120} /> : (
-          <div className="hero">
-            <HealthRing score={period === "24h" ? b.health_score : ov.data?.health_score ?? b.health_score}
-              state={period === "24h" ? b.health_state : "period view"} />
-            <div className="stack" style={{ gap: 8 }}>
-              <div className="small faint">Daily briefing · as of {when(b.as_of)} · generated from governed metrics (template wording, no free-form model text)</div>
-              <h2>{b.headline}</h2>
-              <div className="row small muted">
-                <span>{b.top_risks.length} top risks</span>·<span>{money(b.estimated_impact_minor)} estimated impact from active alerts</span>
-                ·<span>Health = {period === "24h" ? b.health_formula : ov.data?.health_formula}</span>
+      <main>
+        <div className="col">
+          <section className="hero">
+            <div>
+              <h1 className="two-tone">AI agents that investigate payments. <span>Ask why approvals fell, and see every step, query and check behind the answer.</span></h1>
+              <div className="row"><Link href={ask(OUTAGE, "investigator")} className="btn primary big">Watch an investigation</Link>
+                <Link href="/overview/" className="btn quiet big">See the overview</Link></div>
+              <p className="note" style={{ marginTop: 22 }}>Synthetic data. Every merchant, bank and processor is fictional.</p>
+            </div>
+            <div className="field">
+              <div className="run-card">
+                <div className="cap">Recursive investigator, synthetic data</div>
+                <ol className="steps">{STEPS.map(([t, d, yes], i) => <li key={t} className={yes ? "" : "no"} style={{ "--i": i + 1 } as React.CSSProperties}>
+                  <Icon name={yes ? "check" : "close"} />{t}<span className="d">{d}</span></li>)}</ol>
+              </div>
+              <div className="ans-card" style={{ "--i": 6 } as React.CSSProperties}>
+                <div className="small faint">{OUTAGE}</div>
+                <p style={{ fontSize: 17, lineHeight: 1.35 }}>An outage at processor PRC02, confirmed by an incident record.</p>
+                <span className="conf corroborated">Corroborated</span>
               </div>
             </div>
-          </div>
-        )}
-        <Err e={brief.error} />
-      </Card>
-      <div className="sp" />
+          </section>
 
-      {ov.error && <Err e={ov.error} />}
-      <div className="kpis">
-        {ov.data ? ov.data.kpis.map((k: any) => <Kpi key={k.key} k={k} />) : Array.from({ length: 8 }).map((_, i) => <Loading key={i} />)}
-      </div>
-      <div className="small faint" style={{ marginTop: 6 }}>
-        Baseline = average of the previous {ov.data?.baseline_windows ?? "–"} windows of the same length. Targets are demo targets, not commitments.
-      </div>
-      <div className="sp" />
+          <nav className="strip" aria-label="Agent patterns">{PATTERNS.map(([p, t, d]) =>
+            <Link key={p} href={`/studio/?pattern=${p}`}><Icon name={p} size={26} />{t}<span>{d}</span></Link>)}</nav>
 
-      <div className="grid g2">
-        <Card title="Top risks" sub="Ranked by estimated business impact" right={<Link className="btn sm" href="/alerts/">All alerts</Link>}>
-          {!b ? <Loading /> : b.top_risks.length === 0 ? <div className="muted">{NO_ALERTS[b.alerts_state] ?? "No open risks."}</div> : (
-            <div className="list">
-              {b.top_risks.map((r: any) => (
-                <Link key={r.alert_id} href={`/alerts/?id=${encodeURIComponent(r.alert_id)}`} className="item">
-                  <span className={`sevbar ${r.severity}`} />
-                  <div className="grow"><div>{r.text}</div>
-                    <div className="small faint">{r.owner} · {money(r.impact_minor)} impact · {r.active ? "active now" : "recent"}</div></div>
-                  <Sev s={r.severity} />
-                </Link>
-              ))}
+          <section className="sect">
+            <div className="sect-head"><h2>Find the cause, not only the symptom</h2>
+              <p>The investigator splits a drop by processor, issuer, wallet and product. It keeps what the data supports and shows what it ruled out.</p></div>
+            <div className="duo">
+              <div className="field"><div className="window">
+                <h3 style={{ fontSize: 16, marginBottom: 14 }}>What explains the drop on 14 December</h3>
+                <div className="scroll" tabIndex={0} role="region" aria-label="Causes tested"><table className="t"><thead><tr><th>Split</th><th>Top value</th><th>Verdict</th><th className="n">Share of the drop</th></tr></thead>
+                  <tbody>{SPLITS.map(([k, v, verdict, n]) => <tr key={k}><td>{k}</td><td className="mono">{v}</td>
+                    <td><span className={"conf" + (verdict === "Supported" ? " corroborated" : "")}>{verdict}</span></td><td className="n">{n}%</td></tr>)}</tbody></table></div>
+                <div className="note">Shares overlap, because one payment has a processor, an issuer, a wallet and a product.</div>
+              </div></div>
+              <div className="stat"><b>96%</b><span>of the drop came through one processor, found in 12 read-only queries</span></div>
             </div>
-          )}
-        </Card>
-        <Card title="What improved" sub="Versus the same-length baseline">
-          {!b ? <Loading /> : b.positives.length === 0 ? <div className="muted">No material improvements in the last 24 hours.</div> : (
-            <div className="list">{b.positives.map((p: any) => (
-              <div key={p.kpi} className="item"><span className="st st-ok" aria-hidden>↑</span><div className="grow">{p.text}</div>
-                <span className="small delta-good">+{(100 * p.improvement).toFixed(1)}%</span></div>))}</div>
-          )}
-        </Card>
-      </div>
-      <div className="sp" />
+          </section>
 
-      <div className="grid g2">
-        <Card title="Approval rate, 30 days" sub="Daily, all networks · dashed line is the demo target">
-          {trend.data ? <LineChart height={200} fmt={(v) => pct(v)} refLine={target} refLabel={target ? `target ${pct(target)}` : undefined}
-            series={[{ key: "a", name: "Approval rate", slot: 1, points: trend.data.series.map((p: any) => ({ t: p.t, v: p.value })) }]} /> : <Loading h={200} />}
-        </Card>
-        <Card title="Leadership actions" sub="Recommendations only: every action needs a human decision">
-          {!b ? <Loading /> : (
-            <div className="list">{b.leadership_actions.map((a: any, i: number) => (
-              <div key={i} className="item"><span className="faint small" style={{ width: 16 }}>{i + 1}</span>
-                <div className="grow">{a.action}<div className="small faint">Owner: {a.owner}</div></div></div>))}</div>
-          )}
-        </Card>
-      </div>
-      <div className="sp" />
-
-      <Card title="Ask a follow-up" sub="Each question runs a real agent pattern over the governed tools">
-        <div className="row">
-          {b?.follow_ups?.map((f: any) => (
-            <button key={f.label} className="btn" onClick={() => setRun({ question: f.question, pattern: f.pattern, alert_id: f.alert_id })}>{f.label}</button>
-          ))}
+          <section className="sect">
+            <div className="sect-head"><h2>Check any answer yourself</h2>
+              <p>Agents plan and explain. SQL does the arithmetic, and code outside the model decides what each agent may read.</p></div>
+            <div className="rule" />
+            <div className="trio">
+              <Field icon="governance" title="Evidence with every answer">Each answer lists the queries it used and the period they cover.</Field>
+              <Field icon="fraud" title="Read-only by design">Agents get fixed tools for their own tables. They cannot write SQL, move money or block a merchant.</Field>
+              <Field icon="monitoring" title="People decide">Recommendations wait for a person. Rules, a policy review and a separate judge check each report first.</Field>
+            </div>
+          </section>
         </div>
-        {run && <><div className="sp" /><AgentRun req={run} /></>}
-      </Card>
-      <Evidence ids={ov.data?.evidence} />
-    </>
+
+        <section className="band"><div className="col">
+          <h2 className="two-tone">Try it now. <span>Pick a question and watch the agents answer it.</span></h2>
+          <div className="tries">{TRIES.map(([q, p, cta]) => <Link key={q} href={ask(q, p)}>{q}<span>{cta}</span></Link>)}</div>
+        </div></section>
+      </main>
+
+      <footer className="col"><div className="foot">
+        <p>A hypothetical demo, not affiliated with any payment company. It holds no real card, customer or client data.</p>
+        <p>{system && <>Running on: <Runtime system={system} /></>}</p>
+      </div></footer>
+    </div>
   );
 }

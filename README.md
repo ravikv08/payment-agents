@@ -30,7 +30,7 @@ for a **hypothetical** push-to-card / account-to-account / card-issuing processo
 | Run management API | Done | `GET /api/runs`, `GET /api/runs/{id}/tasks`, `POST /api/runs/{id}/cancel`, `POST /api/runs/{id}/resume` |
 | Commercial data model (Phase 4) | Done, local | Visa/Mastercard primary + Amex/Discover networks, 3 fictional sponsor banks, merchant pricing and fees, top-10 fictional clients with archetype labels, demo targets |
 | Command Center API `/api/v1` (Phase 4) | Done, local | overview, trends, networks, merchants, fraud, settlement, impact-ranked alerts with workflow, briefing, governance, live simulator control + SSE |
-| Command Center UI (Phase 4) | Done, local | Next.js static export served by FastAPI at `/`; 10 pages + Market context; light/dark; old visualiser at `/classic` |
+| Command Center UI (Phase 4) | Done, local | Next.js static export served by FastAPI at `/`; 12 pages, light/dark and phone ([design system](docs/DESIGN_SYSTEM.md)); old visualiser at `/classic` |
 | Agent review + Agent Studio tree (Phase 4e) | Done, local | +Network & Processor and Revenue agents, data-quality gate and policy review (code), code-enforced routing with skip reasons, interactive execution tree with replay; see docs/AGENT_ARCHITECTURE.md |
 | Acceptance suite (Phase 4e) | Done, local | 136 labelled cases (`make suite`): facts 41/41, security 19/19, investigator 8/8, abstention 20/22, routing 38/46; see docs/EVALUATION.md |
 | Docker image (Phase 4e) | Done, built and run | `docker compose up --build`; multi-stage (Next.js build → Python); health check, non-root user |
@@ -76,6 +76,9 @@ docker compose up --build
 Then open http://localhost:8000. The image generates the synthetic data at build time and runs in local mode.
 Run history and the audit log live in the `finagent-data` volume (`docker compose down -v` resets them).
 Behind a corporate proxy with its own CA: `docker build --secret id=extra_ca,src=/path/to/ca.pem -t finagent-intelligence:local .`
+
+### As a public link
+[docs/PUBLIC_DEMO.md](docs/PUBLIC_DEMO.md): a keyless copy for Vercel, with synthetic data, separate visitors and request limits.
 
 ## Repository layout
 

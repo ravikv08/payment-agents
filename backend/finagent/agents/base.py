@@ -172,3 +172,13 @@ def usd(x: float | None) -> str:
 
 
 __all__ = ["SpecialistAgent", "Task", "AgentResult", "Runtime", "pct", "usd", "SETTINGS"]
+
+
+def evidence_list(findings: dict) -> list[dict]:
+    """The queries behind one agent's results: tool, query ids, time window and tables."""
+    out = []
+    for key, v in findings.items():
+        ev = v.get("_evidence") if isinstance(v, dict) else None
+        if ev:
+            out.append({"tool": key, "query_ids": ev["query_ids"], "window": ev.get("window", {}), "tables": ev.get("tables", [])})
+    return out

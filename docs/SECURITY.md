@@ -5,7 +5,7 @@ platform, outside the LLM. Status column: what is implemented and tested today v
 
 | Control | Where | Status |
 |---|---|---|
-| Authenticate every request | `FINAGENT_AUTH=proxy`: the identity Databricks Apps injects (`X-Forwarded-Email`), 401 without it. `local`: one fixed user, identity headers ignored. The app refuses to start on Databricks Apps in `local` | Tested with injected headers; the real Apps proxy is untested until deploy |
+| Authenticate every request | `FINAGENT_AUTH=proxy`: the identity Databricks Apps injects (`X-Forwarded-Email`), 401 without it. `demo`: a public link, where each browser is a separate anonymous visitor and nobody is an operator (docs/PUBLIC_DEMO.md). `local`: one fixed user, identity headers ignored. The app refuses to start on Databricks Apps in `local` | Tested with injected headers; the real Apps proxy is untested until deploy |
 | A run belongs to the user who started it | `app/platform.py`: other users get the same 404 as for a run that does not exist. Investigations launched from an alert can be read by everyone. `FINAGENT_OPERATORS` see everything and control the monitor and simulator | Tested for events, tasks, cancel, resume, run list and audit |
 | Capacity limits | 16 runs at once per server, 4 per user, 300 s per run (`FINAGENT_MAX_RUNS`, `_PER_USER`, `FINAGENT_RUN_TIMEOUT_S`); more get 429 | Tested, and under load |
 | Browser protection | CSP without other origins, no framing, `nosniff`, cross-site POST refused. `'unsafe-inline'` stays because the static export starts from inline scripts | Tested |

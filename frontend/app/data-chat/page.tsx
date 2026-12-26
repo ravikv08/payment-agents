@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { getJSON, postJSON, useApi } from "@/lib/api";
-import { Card, Err, PageHead } from "@/components/ui";
+import { Err, PageHead } from "@/components/ui";
 
 type Part = { kind: "text" | "query"; text: string; sql?: string; columns?: string[]; rows?: (string | null)[][]; truncated?: boolean };
 type Turn = { q: string; status: string; parts?: Part[]; error?: string };
@@ -33,14 +33,14 @@ function Answer({ t }: { t: Turn }) {
         <div className="stack" key={i}>
           {p.text && <Prose text={p.text} />}
           {!!p.columns?.length && (
-            <div style={{ overflowX: "auto" }}>
+            <div className="scroll">
               <table className="t"><thead><tr>{p.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
                 <tbody>{p.rows!.map((r, j) => <tr key={j}>{r.map((v, k) => <td key={k}>{v ?? "–"}</td>)}</tr>)}</tbody></table>
               {p.truncated && <div className="small faint">Showing the first {p.rows!.length} rows.</div>}
             </div>
           )}
-          {p.sql && <details><summary className="small">SQL Genie wrote</summary>
-            <pre className="small" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{p.sql}</pre></details>}
+          {p.sql && <details className="sql"><summary>SQL Genie wrote</summary>
+            <pre className="trace" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{p.sql}</pre></details>}
         </div>
       ))}
     </div>
@@ -83,21 +83,18 @@ export default function DataChat() {
         right={turns.length > 0 && <button className="btn" disabled={busy} onClick={() => { setTurns([]); setConv(null); }}>New chat</button>} />
       <Err e={error} />
       {info && (
-        <Card>
-          <div className="stack">
-            <div className="banner">{info.label}</div>
-            {!info.configured && <div className="err">Data Chat is not connected. It needs a Databricks Genie space and has no local stand-in.</div>}
-            {turns.length === 0 && info.configured && <div className="row">{info.examples.map((x: string) =>
-              <button className="btn sm" key={x} onClick={() => ask(x)}>{x}</button>)}</div>}
-            {turns.map((t, i) => <div className="stack" key={i}><b>{t.q}</b><Answer t={t} /></div>)}
-            <form className="row" onSubmit={(e) => { e.preventDefault(); ask(q); }}>
-              <input value={q} onChange={(e) => setQ(e.target.value)} disabled={!info.configured} maxLength={2000} aria-label="Question"
-                placeholder="Which merchants had the most disputes last month?"
-                style={{ flex: 1, minWidth: 0, padding: "8px 12px", borderRadius: 9, border: "1px solid var(--line-strong)", background: "var(--surface)", color: "var(--ink)" }} />
-              <button className="btn primary" disabled={busy || !info.configured || !q.trim()}>{busy ? "Working…" : "Ask"}</button>
-            </form>
-          </div>
-        </Card>
+        <div className="stack" style={{ maxWidth: 980, gap: 18 }}>
+          <div className="banner">{info.label}</div>
+          {!info.configured && <div className="err">Data Chat is not connected. It needs a Databricks Genie space and has no local stand-in.</div>}
+          {turns.length > 0 && <div>{turns.map((t, i) => <div className="turn" key={i}><div className="q">{t.q}</div><Answer t={t} /></div>)}</div>}
+          <form className="ask-bar" onSubmit={(e) => { e.preventDefault(); ask(q); }}>
+            <input type="text" value={q} onChange={(e) => setQ(e.target.value)} disabled={!info.configured} maxLength={2000} aria-label="Question"
+              placeholder="Which merchants had the most disputes last month?" />
+            <button className="btn primary" disabled={busy || !info.configured || !q.trim()}>{busy ? "Working…" : "Ask"}</button>
+          </form>
+          {turns.length === 0 && info.configured && <div className="asks" style={{ marginTop: 0 }}>{info.examples.map((x: string) =>
+            <button type="button" key={x} onClick={() => ask(x)}>{x}</button>)}</div>}
+        </div>
       )}
     </>
   );

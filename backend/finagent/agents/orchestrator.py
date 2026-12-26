@@ -33,7 +33,7 @@ from typing import Any
 
 from finagent import llm
 from finagent.ontology import ENTITIES as ONTOLOGY_ENTITIES, planner_block
-from finagent.agents.base import AgentResult, Runtime, Task
+from finagent.agents.base import AgentResult, Runtime, Task, evidence_list
 from finagent.memory.store import Memory
 from finagent.runtime.checkpoints import get_checkpoints
 from finagent.runtime.graph import Graph
@@ -529,6 +529,7 @@ class OrchestratorRun:
                "rubric": {r.agent: {"score": r.score, **r.checks, "ungrounded": r.ungrounded} for r in rubrics},
                "agents": {n: {k: v for k, v in asdict(r).items() if k != "findings"} | {"tools": list(r.findings)}
                           for n, r in results.items()},
+               "evidence": [{"agent": n, **e} for n, r in results.items() for e in evidence_list(r.findings)],
                "tasks": [public_task(t) for t in task_rows],
                "findings": {n: r.findings for n, r in results.items()}, "trace_id": None,
                "engine": self.engine, "thread_id": self.thread_id}
@@ -623,9 +624,13 @@ async def _run_investigator(question: str, plan: dict, em: Emitter, user: str, r
     filters = [{"dimension": "wallet", "value": plan["wallet"]}] if plan["wallet"] not in ("any", None) else []
     out = await investigate(question, day=day.group(1) if day else None, days=max(plan["days"], 7), filters=filters,
                             emitter=em, user=user, run_id=run_id, nested=True)
+    ev = out["evidence"]
+    windows = [e["window"] for e in ev if e.get("window", {}).get("start")]
     findings = {"tree": out["tree"], "path": out["path"], "corroborating_incidents": out["corroborating_incidents"],
                 "signature": out["signature"], "budget": {**out["budget"], "tool_calls": out["tool_calls"], "repeats_skipped": out["repeats_skipped"]},
-                "evidence": {"_evidence": {"query_ids": [q for e in out["evidence"] for q in e.get("query_ids", [])]}}}
+                "evidence": {"_evidence": {"query_ids": [q for e in ev for q in e.get("query_ids", [])],
+                                           "window": {"start": min(w["start"] for w in windows), "end": max(w["end"] for w in windows)} if windows else {},
+                                           "tables": sorted({t for e in ev for t in e.get("tables", [])})}}}
     return AgentResult("investigator", "done", out["answer"], findings,
                        [{"tool": e["tool"], "args": e["args"]} for e in out["evidence"]],
                        latency_ms=round(1000 * (time.perf_counter() - t0), 1), mode=SETTINGS.resolved_llm)

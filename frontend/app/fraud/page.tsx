@@ -20,7 +20,7 @@ export default function Fraud() {
         right={<Seg value={period} options={[["24h", "24h"], ["7d", "7 days"], ["30d", "30 days"]] as any} onChange={setPeriod} label="Period" />} />
       <Err e={error} />
       {!data ? <Loading h={120} /> : (
-        <div className="kpis">
+        <div className="kpis four">
           <Kpi k={K("fraud_rate_bps") ?? { key: "fraud_rate_bps", label: "Fraud rate", unit: "bps", value: c.fraud_rate_bps, baseline: b.fraud_rate_bps, status: "unknown" }} />
           <Kpi k={K("fraud_loss") ?? { key: "fraud_loss", label: "Fraud loss (approved)", unit: "minor", value: c.fraud_loss_minor, baseline: b.fraud_loss_minor, status: "unknown" }} />
           <Kpi k={{ key: "recall", label: "Model recall (caught / all fraud)", unit: "ratio", value: data.model_recall, baseline: null, status: data.model_recall < 0.5 ? "watch" : "ok" }} />
@@ -40,19 +40,21 @@ export default function Fraud() {
       <div className="sp" />
       <div className="grid g2">
         <Card title="Merchants with the most fraud loss" sub="Missed = fraud the model did not flag">
-          {data && <table className="t"><thead><tr><th>Merchant</th><th className="n">Fraud txns</th><th className="n">Missed</th><th className="n">Loss</th></tr></thead>
+          {data && <div className="scroll"><table className="t"><thead><tr><th>Merchant</th><th className="n">Fraud txns</th><th className="n">Missed</th><th className="n">Loss</th></tr></thead>
             <tbody>{data.top_merchants.map((m: any) => <tr key={m.merchant_id}><td>{m.merchant_name} <span className="faint small mono">{m.merchant_id}</span></td>
-              <td className="n">{num(m.fraud_txns)}</td><td className="n">{num(m.missed)}</td><td className="n">{money(m.loss_minor)}</td></tr>)}</tbody></table>}
+              <td className="n">{num(m.fraud_txns)}</td><td className="n">{num(m.missed)}</td><td className="n">{money(m.loss_minor)}</td></tr>)}</tbody></table></div>}
         </Card>
         <Card title="Analyst dispositions" sub="Outcome of fraud alerts reviewed by people">
           {data && <HBars slot={1} rows={data.alert_dispositions.map((d: any) => ({ label: d.disposition.replace(/_/g, " "), value: d.n }))} fmt={num} />}
-          <div className="sp" />
-          <button className="btn primary" onClick={() => setRun({ pattern: "orchestrator", question: "How is fraud performing and are we missing any fraudulent transactions?" })}>
-            Ask the fraud and chargeback agents</button>
-          {run && <><div className="sp" /><AgentRun req={run} /></>}
         </Card>
       </div>
-      <div className="small faint" style={{ marginTop: 8 }}>Fraud rate in bps = confirmed fraud transactions per 10,000 transactions ({bps(c?.fraud_rate_bps)} now vs {bps(b?.fraud_rate_bps)} baseline, {pct(c ? c.fraud_rate_bps / 1e4 : null, 2)}).</div>
+      <div className="note">Fraud rate in bps = confirmed fraud transactions per 10,000 transactions ({bps(c?.fraud_rate_bps)} now vs {bps(b?.fraud_rate_bps)} baseline, {pct(c ? c.fraud_rate_bps / 1e4 : null, 2)}).</div>
+      <div className="sp" />
+      <Card title="Go deeper" sub="Runs the fraud and chargeback agents over the governed tools"
+        right={<button className="btn primary" onClick={() => setRun({ pattern: "orchestrator", question: "How is fraud performing and are we missing any fraudulent transactions?" })}>
+          Ask the fraud and chargeback agents</button>}>
+        {run && <AgentRun req={run} />}
+      </Card>
       <Evidence ids={data?.evidence} />
     </>
   );
