@@ -34,6 +34,9 @@ Code: `backend/finagent/tools/`. Eval: `python -m evals.tool_eval`. Tests: `back
   score on the eval by repeating an example. A test enforces it.
 - **Lists that another agent joins ask for 10 rows or more.** `cross_signal_overlap` compares the fraud and chargeback
   merchant lists; with 5 rows each it finds 3 shared merchants on the 30-day data, with 10 it finds 4.
+- **One result per call and message.** A slow tool is answered with `running` and its result follows later. If it finishes
+  while the other tools of the same response still run, its result replaces the `running` one, because the API rejects two
+  results for one call in a message. The scripted client in the tests enforces that rule.
 - **Unchanged:** agent permissions, read-only access, typed arguments, call budgets, sanitizing and audit. Removing
   `daily_trend` changes no table grant.
 

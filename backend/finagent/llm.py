@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
@@ -124,7 +125,8 @@ async def _create(client, **request):
 
 
 def _dump(blocks) -> list[dict]:
-    return [b.model_dump(exclude_none=True) for b in blocks]
+    """The blocks as the API sent them. model_dump() would rename a fallback block's `from` to `from_`, which the API rejects."""
+    return [b.to_dict() for b in blocks]
 
 
 async def claude_tool_loop(system: str, user: str, tools: list[Any], run_tool: ToolRunner, on_event: OnEvent,
@@ -141,6 +143,12 @@ async def claude_tool_loop(system: str, user: str, tools: list[Any], run_tool: T
     names: dict[str, str] = {}  # tool_use_id -> tool name of each background job
     calls: list[dict] = []
     usage = {"input_tokens": 0, "output_tokens": 0}
+
+    def add_results(results: list[dict]) -> None:
+        """One result per call in a message, or the API answers 400. A job can end while the other tools of its response run,
+        and an empty response leaves the last results unanswered: in both cases the final result replaces the running one."""
+        last = messages.pop()["content"] if len(messages) > 1 and messages[-1]["role"] == "user" else []
+        messages.append({"role": "user", "content": list({r["tool_use_id"]: r for r in [*last, *results]}.values())})
 
     def take_finished() -> list[dict]:
         out = []
@@ -190,23 +198,22 @@ async def claude_tool_loop(system: str, user: str, tools: list[Any], run_tool: T
                 late = take_finished()
                 if not late:
                     break
-                messages.append({"role": "user", "content": late})
+                add_results(late)
                 continue
             others = [b for b in uses if b.name != "wait"]
             waits = [b for b in uses if b.name == "wait"]
             results = list(await asyncio.gather(*(first_result(b) for b in others)))
-            for w in waits:
-                if running and not others:  # hold the wait until a background job finishes
-                    await on_event("waiting", {"jobs": len(running)})
-                    await asyncio.wait(running.values(), timeout=MAX_WAIT_SECONDS, return_when=asyncio.FIRST_COMPLETED)
-                late = take_finished()
-                msg = "A result arrived." if late else ("No call is running." if not running else
-                                                        "No news. The wait ended after 0 seconds.")
-                results.append({"type": "tool_result", "tool_use_id": w.id, "content": msg})
-                results.extend(late)
-            if not waits:
-                results.extend(take_finished())
-            messages.append({"role": "user", "content": results})
+            held = 0
+            if waits and running and not others:  # hold the wait until a background job finishes
+                await on_event("waiting", {"jobs": len(running)})
+                t0 = time.monotonic()
+                await asyncio.wait(running.values(), timeout=MAX_WAIT_SECONDS, return_when=asyncio.FIRST_COMPLETED)
+                held = int(time.monotonic() - t0)
+            late = take_finished()
+            msg = ("A result arrived." if late else
+                   f"No news. The wait ended after {held} seconds." if running else "No call is running.")
+            results += [{"type": "tool_result", "tool_use_id": w.id, "content": msg} for w in waits]
+            add_results(results + late)
         return LoopResult("Stopped: turn limit reached.", calls, "max_turns", usage)
     finally:
         for t in running.values():

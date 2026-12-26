@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import re
 from types import SimpleNamespace
@@ -245,8 +246,29 @@ def test_response_format_is_split_off_before_the_gateway():
 
 # ------------------------------------------------------------------------------------------- the Claude loop
 class _Block(SimpleNamespace):
-    def model_dump(self, exclude_none=True):
+    def to_dict(self):
         return dict(vars(self))
+
+
+def _check_results(messages):
+    """The API's rule for tool results, which it enforces with a 400: the message after a call answers it once, and a second
+    result for the same call needs a response from Claude in between. Consecutive user messages count as one."""
+    turns = []
+    for m in messages:
+        blocks = m["content"] if isinstance(m["content"], list) else []
+        if turns and turns[-1][0] == m["role"]:
+            turns[-1][1].extend(blocks)
+        else:
+            turns.append((m["role"], list(blocks)))
+    ended = set()
+    for i, (role, blocks) in enumerate(turns):
+        ids = [b["tool_use_id"] for b in blocks if b["type"] == "tool_result"]
+        assert len(ids) == len(set(ids)), f"each tool_use must have a single result: {ids}"
+        assert not ended & set(ids), "a result was sent after the call's final result"
+        ended |= {b["tool_use_id"] for b in blocks if b["type"] == "tool_result" and b.get("status") != "running"}
+        if role == "assistant":
+            answered = {b.get("tool_use_id") for b in turns[i + 1][1]} if i + 1 < len(turns) else set()
+            assert {b["id"] for b in blocks if b["type"] == "tool_use"} <= answered, "a call was left unanswered"
 
 
 class _FakeClaude:
@@ -257,7 +279,8 @@ class _FakeClaude:
         self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
 
     async def _create(self, **kw):
-        self.requests.append({**kw, "messages": list(kw["messages"])})
+        self.requests.append({**kw, "messages": copy.deepcopy(kw["messages"])})
+        _check_results(kw["messages"])
         blocks = next(self.turns)
         return SimpleNamespace(content=blocks, usage=SimpleNamespace(input_tokens=10, output_tokens=5),
                                stop_reason="tool_use" if any(b.type == "tool_use" for b in blocks) else "end_turn")
@@ -321,6 +344,63 @@ def test_background_job_failure_is_explained(monkeypatch, tmp_path):
     run(SPECIALISTS["fraud"].run(Task("q", 30, "any"), rt))
     sent = json.dumps(fake.requests[-1]["messages"][1:], default=str)
     assert "deep_scan_missed_fraud failed inside the tool" in sent and "internal_table" not in sent
+
+
+FRAUD_CALLS = [("p", "fraud_model_performance", {"days": 30, "wallet": "any"}), ("m", "missed_fraud_breakdown", {"days": 30}),
+               ("s", "deep_scan_missed_fraud", {"days": 30})]
+
+
+def _fraud_run(monkeypatch, tmp_path, turns, scan_seconds=0.0):
+    """The fraud agent against scripted responses, with the background scan ending at once or after `scan_seconds`."""
+    async def scan(ctx, a):
+        await asyncio.sleep(scan_seconds)
+        return {"scan": "complete"}
+
+    async def quick(ctx, a):
+        await asyncio.sleep(0.05)
+        return {"rows": 1}
+    for _, name, _ in FRAUD_CALLS:
+        monkeypatch.setattr(TOOLS[name], "fn", scan if TOOLS[name].slow else quick)
+    fake = _FakeClaude(turns)
+    monkeypatch.setattr(llm, "_client", lambda: fake)
+    gw = ToolGateway(get_store(), audit=AuditLog(tmp_path / "a.jsonl"))
+    rt = Runtime(gw, RunScope("race", "u", {}, run(analytics.now())), Emitter("race"), "anthropic")
+    return fake, run(SPECIALISTS["fraud"].run(Task("How is fraud performing?", 30, "any"), rt))
+
+
+def _fraud_calls(*extra):
+    return [_Block(type="tool_use", id=i, name=n, input={**a, "response_format": "concise"}) for i, n, a in FRAUD_CALLS] + list(extra)
+
+
+@pytest.mark.parametrize("with_wait", [False, True])
+def test_background_job_that_finishes_first_is_answered_once(monkeypatch, tmp_path, with_wait):
+    """Regression: the scan ended while the other tools of the same response ran, and the message had two results for it."""
+    wait = [_Block(type="tool_use", id="w", name="wait", input={})] if with_wait else []
+    fake, res = _fraud_run(monkeypatch, tmp_path, [_fraud_calls(*wait), [_Block(type="text", text="Done.")]])
+    assert (res.status, res.error) == ("done", None)
+    scan = [b for b in fake.requests[1]["messages"][-1]["content"] if b["tool_use_id"] == "s"]
+    assert len(scan) == 1 and "status" not in scan[0] and "complete" in scan[0]["content"]
+
+
+@pytest.mark.parametrize("second", [
+    [_Block(type="tool_use", id="w", name="wait", input={})],
+    [_Block(type="tool_use", id="w", name="wait", input={}), _Block(type="tool_use", id="w2", name="wait", input={})],
+    [_Block(type="text", text="The scan is still running.")],
+    []], ids=["wait", "two waits", "ends its turn", "empty response"])
+def test_background_job_that_finishes_later_reaches_claude(monkeypatch, tmp_path, second):
+    fake, res = _fraud_run(monkeypatch, tmp_path, [_fraud_calls(), second, [_Block(type="text", text="Done.")]], scan_seconds=0.5)
+    assert (res.status, res.error, res.summary) == ("done", None, "Done.")
+    first = {b["tool_use_id"]: b for b in fake.requests[1]["messages"][-1]["content"]}
+    assert first["s"]["status"] == "running"
+    last = {b["tool_use_id"]: b for b in fake.requests[2]["messages"][-1]["content"]}
+    assert "complete" in last["s"]["content"] and "status" not in last["s"]
+
+
+def test_a_safety_fallback_block_goes_back_as_it_came():
+    from anthropic.types.beta import BetaFallbackBlock
+
+    wire = {"type": "fallback", "from": {"model": "a"}, "to": {"model": "b"}, "trigger": {"type": "refusal", "category": None}}
+    assert llm._dump([BetaFallbackBlock.model_validate(wire)]) == [wire]
 
 
 def test_eval_tasks_are_answerable_with_the_tools(monkeypatch):

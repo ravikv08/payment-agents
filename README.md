@@ -66,6 +66,9 @@ Then open http://localhost:8000. `make data` builds 100k synthetic transactions 
 to start the simulated live feed: batches land every 3 s and you can inject incidents from the Live Payment Health page.
 For UI development run `make run` and `make ui-dev` side by side and open http://localhost:3000.
 
+If `ANTHROPIC_API_KEY` or `FINAGENT_ANTHROPIC_API_KEY` is set in the terminal, the agents run on Claude and every question is
+billed to that key; `/api/health` shows the mode. `FINAGENT_LLM=standin make run` always uses the built-in planner, at no cost.
+
 ### Or with Docker (no Python or Node needed)
 ```bash
 docker compose up --build
