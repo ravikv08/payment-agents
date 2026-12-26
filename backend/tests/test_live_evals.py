@@ -177,6 +177,13 @@ def test_answers_are_scored_by_code_and_judge(fake):
     assert out["mean_usd_per_answer"] > 0 and out["to_read"][0]["missing_facts"]
 
 
+def test_numbers_the_code_check_cannot_trace_are_listed():
+    row = {"question": "q", "error": None, "missing_facts": [], "grounded": 0.9, "ungrounded": ["24"], "verdicts": verdicts(),
+           "system_usd": 0.1, "judge_usd": 0.1, "seconds": 1}
+    out = judge_eval.score_answers([row])
+    assert out["all_numbers_grounded"] == "0/1" and out["to_read"][0]["ungrounded"] == ["24"]
+
+
 def test_planner_eval_separates_wrong_from_not_measured(fake):
     plan = {"agents": ["fraud"], "days": 30, "wallet": "any", "instructions": {}, "rationale": "", "out_of_scope": False}
     fake(Fake(lambda r: RuntimeError("529") if "Visa" in r["messages"][0]["content"] else plan))

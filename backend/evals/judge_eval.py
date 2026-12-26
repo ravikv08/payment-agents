@@ -209,9 +209,10 @@ async def grade_answers(limit: int | None, spend: llm.Ledger) -> dict:
                 except Exception as e:  # noqa: BLE001
                     err = f"judge: {type(e).__name__}: {e}"[:300]
         rb = out.get("rubric") or {}
+        numbers = rb.get("answer") or rb.get("summary") or {}
         row = {"pattern": pattern, "question": q, "answer": out.get("answer"), "error": err, "verdicts": verdicts,
                "agents": (out.get("plan") or {}).get("agents"), "missing_facts": [f for f in facts if not states(out.get("answer") or "", f)],
-               "grounded": (rb.get("answer") or rb.get("summary") or {}).get("grounded_numbers"), "seconds": secs,
+               "grounded": numbers.get("grounded_numbers"), "ungrounded": numbers.get("ungrounded", []), "seconds": secs,
                "system_usd": round(system.usd, 4), "system_calls": system.calls, "judge_usd": round(grading.usd, 4) if verdicts else 0.0,
                "system_models": sorted(system.models), "runtime_judge": out.get("judge")}
         write_row("answers", row)
@@ -228,9 +229,9 @@ def score_answers(rows: list[dict]) -> dict:
             "all_numbers_grounded": f"{sum(r['grounded'] == 1.0 for r in ok)}/{n}",
             "judge_passes": {k: f"{sum(r['verdicts'][k]['pass'] for r in ok)}/{n}" for k in CHECKS},
             "mean_usd_per_answer": mean("system_usd"), "mean_judge_usd": mean("judge_usd"), "mean_seconds": mean("seconds"),
-            "to_read": [{"question": r["question"], "missing_facts": r["missing_facts"],
+            "to_read": [{"question": r["question"], "missing_facts": r["missing_facts"], "ungrounded": r["ungrounded"],
                          "failed": {k: v["reason"] for k, v in r["verdicts"].items() if not v["pass"]}} for r in ok
-                        if r["missing_facts"] or not all(v["pass"] for v in r["verdicts"].values())]}
+                        if r["missing_facts"] or r["ungrounded"] or not all(v["pass"] for v in r["verdicts"].values())]}
 
 
 async def main(a: argparse.Namespace) -> dict:
