@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useApi } from "@/lib/api";
 import { NETWORK_NAME, NETWORK_SLOT, bps, money, ms, num, pct, when } from "@/lib/format";
 import { Card, Err, Evidence, Loading, PageHead, Seg, Status } from "@/components/ui";
-import { LineChart } from "@/components/charts";
+import { LineChart, dayLabel } from "@/components/charts";
 
 const CATS = ["debit", "credit", "prepaid", "commercial"];
 
@@ -28,11 +28,10 @@ export default function Networks() {
       <Err e={error} />
       <div className="grid g4">
         {!data ? Array.from({ length: 4 }).map((_, i) => <Loading key={i} h={180} />) : order.map((id) => nets.find((n: any) => n.network === id)).filter(Boolean).map((n: any) => (
-          <section key={n.network} className="card stack" style={{ gap: 8 }}>
-            <div className="row"><i style={{ width: 10, height: 10, borderRadius: 3, background: `var(--s${NETWORK_SLOT[n.network]})`, display: "inline-block" }} />
-              <h2 style={{ flex: 1 }}>{n.name}</h2><span className="chip">{n.network === "visa" || n.network === "mastercard" ? "primary" : "secondary"}</span></div>
-            <div className="row"><span style={{ fontSize: 24, fontWeight: 600 }}>{pct(n.approval_rate)}</span><Status s={n.approval_status} /></div>
-            <div className="small faint">approval · baseline {pct(n.baseline_approval_rate)} · target {pct(n.approval_target)}</div>
+          <section key={n.network} className="card stack" style={{ gap: 6, borderTop: `3px solid var(--s${NETWORK_SLOT[n.network]})`, paddingTop: 14 }}>
+            <div className="row"><h2 style={{ flex: 1 }}>{n.name}</h2><span className="small faint">{n.network === "visa" || n.network === "mastercard" ? "Primary" : "Secondary"}</span></div>
+            <div className="row"><span className="figure" style={{ flex: 1 }}>{pct(n.approval_rate)}</span><Status s={n.approval_status} /></div>
+            <div className="small faint">Approval. Baseline {pct(n.baseline_approval_rate)}, target {pct(n.approval_target)}</div>
             <table className="t small"><tbody>
               <tr><td className="faint">Share of volume</td><td className="n">{pct(n.share_of_txns)}</td></tr>
               <tr><td className="faint">Transactions</td><td className="n">{num(n.txns)}</td></tr>
@@ -50,12 +49,12 @@ export default function Networks() {
       <div className="sp" />
       <div className="grid g2">
         <Card title="Approval rate by network, hourly" sub="Last 72 hours of landed data">
-          {live.data ? <LineChart fmt={(v) => pct(v, 0)} xFmt={(t) => t.slice(5, 13).replace("T", " ") + "h"} yMax={1}
+          {live.data ? <LineChart fmt={(v) => pct(v, 0)} xFmt={(t) => `${dayLabel(t)}, ${t.slice(11, 13)}h`} yMax={1}
             series={order.filter((k) => appr[k]).map((k) => ({ key: k, name: NETWORK_NAME[k], slot: NETWORK_SLOT[k],
               points: appr[k].map((r) => ({ t: r.hour, v: r.txns >= 3 ? r.approval_rate : null })) }))} /> : <Loading h={220} />}
         </Card>
         <Card title="p95 network latency, hourly" sub="Excludes processor-side 96 failures, so a processor outage does not read as a network problem">
-          {live.data ? <LineChart fmt={(v) => `${Math.round(v)} ms`} xFmt={(t) => t.slice(5, 13).replace("T", " ") + "h"}
+          {live.data ? <LineChart fmt={(v) => `${Math.round(v)} ms`} xFmt={(t) => `${dayLabel(t)}, ${t.slice(11, 13)}h`}
             series={order.filter((k) => lat[k]).map((k) => ({ key: k, name: NETWORK_NAME[k], slot: NETWORK_SLOT[k],
               points: lat[k].map((r) => ({ t: r.hour, v: r.p95 })) }))} /> : <Loading h={220} />}
         </Card>
@@ -63,19 +62,19 @@ export default function Networks() {
       <div className="sp" />
       <Card title="Card category split" sub="Approval rate and approved value by network and card category">
         <div className="scroll"><table className="t">
-          <thead><tr><th>Network</th>{CATS.map((c) => <th key={c} className="n">{c}</th>)}</tr></thead>
+          <thead><tr><th>Network</th>{CATS.map((c) => <th key={c} className="n">{c[0].toUpperCase() + c.slice(1)}</th>)}</tr></thead>
           <tbody>{nets.map((n: any) => (
             <tr key={n.network}><td>{n.name}</td>{CATS.map((c) => { const x = n.categories?.[c];
-              return <td key={c} className="n">{x ? <>{pct(x.approval_rate)} <span className="faint small">· {num(x.txns)} · {money(x.approved_minor)}</span></> : <span className="faint">–</span>}</td>; })}</tr>))}</tbody>
+              return <td key={c} className="n">{x ? <>{pct(x.approval_rate)}<span className="mix">{num(x.txns)} txns, {money(x.approved_minor)}</span></> : <span className="faint">–</span>}</td>; })}</tr>))}</tbody>
         </table></div>
-        {rail && <div className="small faint" style={{ marginTop: 8 }}>Bank rail (account-to-account, not a card network): {num(rail.txns)} transactions, {pct(rail.approval_rate)} approval.</div>}
+        {rail && <div className="note">Bank rail (account-to-account, not a card network): {num(rail.txns)} transactions, {pct(rail.approval_rate)} approval.</div>}
       </Card>
       <div className="sp" />
       <Card title="Network status events" sub="Synthetic operational notices (maintenance, degradation)">
         {!data?.status_events?.length ? <div className="muted small">No network status events in this window.</div> : (
-          <table className="t"><thead><tr><th>Event</th><th>Network</th><th>Status</th><th>Window</th><th>Note</th></tr></thead>
+          <div className="scroll"><table className="t"><thead><tr><th>Event</th><th>Network</th><th>Status</th><th>Window</th><th>Note</th></tr></thead>
             <tbody>{data.status_events.map((e: any) => <tr key={e.status_event_id}><td className="mono">{e.status_event_id}</td><td>{NETWORK_NAME[e.network_id] ?? e.network_id}</td>
-              <td>{e.status}</td><td className="small">{when(e.start_ts)} → {when(e.end_ts)}</td><td className="small">{e.summary}</td></tr>)}</tbody></table>
+              <td>{e.status}</td><td className="small">{when(e.start_ts)} to {when(e.end_ts)}</td><td className="small">{e.summary}</td></tr>)}</tbody></table></div>
         )}
       </Card>
       <Evidence ids={data?.evidence} />

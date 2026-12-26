@@ -232,6 +232,9 @@ def test_events_are_persisted_and_replayable():
         rec = c.get(f"/api/runs/{rid}/events").json()
         assert rec["recorded"] is True and len(rec["events"]) == len(live)
         assert [e["seq"] for e in rec["events"]] == list(range(len(live)))
+        cited = live[-1]["evidence"]  # the published answer names the queries and period behind every specialist
+        assert {e["agent"] for e in cited} == set(live[-1]["agents"])
+        assert all(e["query_ids"] and e["window"]["start"] for e in cited)
         kinds = {e["kind"] for e in rec["events"]}
         assert {"topology", "plan", "node", "tool_call", "final"} <= kinds
         assert c.get("/api/runs/not-a-run/events").status_code == 422

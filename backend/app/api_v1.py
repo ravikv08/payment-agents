@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.platform import Question, User, operator, visible_audit
+from app.platform import Question, User, is_operator, not_in_demo, operator, visible_audit
 from finagent import analytics
 from finagent.agents.monitor import Monitor
 from finagent.alerts import investigation_request, list_alerts
@@ -121,11 +121,11 @@ async def stop_runtime() -> None:
 
 # --------------------------------------------------------------------------- system
 @router.get("/system")
-async def system() -> dict:
+async def system(who: User) -> dict:
     m = Monitor(OPS)
     eng = Runtime.engine
     return _label({"mode": "live-simulated" if eng else "batch", "llm": SETTINGS.resolved_llm,
-                   "data_backend": SETTINGS.data_backend, "as_of": (await analytics.now()).isoformat(),
+                   "data_backend": SETTINGS.data_backend, "demo": SETTINGS.auth == "demo", "operator": is_operator(who), "as_of": (await analytics.now()).isoformat(),
                    "monitor": {"id": OPS, "ready": Runtime.monitor_ready, "error": Runtime.monitor_error, **m.state()},
                    "live": eng.snapshot() if eng else None})
 
@@ -208,7 +208,7 @@ class StatusChange(BaseModel):
     note: str = Field(default="", max_length=500)
 
 
-@router.post("/alerts/{alert_id}/status")
+@router.post("/alerts/{alert_id}/status", dependencies=[Depends(not_in_demo)])
 async def alert_status(alert_id: str, body: StatusChange, who: User) -> dict:
     try:
         return Monitor(OPS).set_status(alert_id, body.status, who, body.note)

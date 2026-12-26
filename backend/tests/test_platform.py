@@ -10,7 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main
-from app.platform import CAPACITY
+from app.platform import CAPACITY, Throttle
+from finagent.config import SETTINGS
 from finagent.data.store import UCAuditSink
 from finagent.runtime.checkpoints import get_checkpoints
 from finagent.security import audit as audit_mod
@@ -96,12 +97,70 @@ def test_identity_headers_are_ignored_without_a_proxy(log):
 
 
 def test_a_databricks_app_refuses_to_start_without_proxy_identity(settings, monkeypatch):
-    from finagent.config import SETTINGS
     monkeypatch.setenv("DATABRICKS_APP_NAME", "finagent")
     with pytest.raises(RuntimeError, match="FINAGENT_AUTH"):
         SETTINGS.check_production_safety()
     settings(auth="proxy")
     SETTINGS.check_production_safety()
+
+
+# ------------------------------------------------------------------ public demo
+@pytest.fixture
+def visitors(settings, log, monkeypatch):
+    settings(auth="demo", llm_provider="standin")
+    monkeypatch.setattr("app.platform.THROTTLE", Throttle())
+    return TestClient(main.app), TestClient(main.app)
+
+
+def test_demo_visitors_see_only_their_own_runs_and_cannot_claim_an_identity(visitors, settings):
+    settings(operators="ops@example.com")
+    a, b = visitors
+    rid = ask(a)[-1]["run_id"]
+    cookie = a.cookies["finagent_visitor"]
+    assert [r["run_id"] for r in a.get("/api/runs").json()] == [rid] and b.get("/api/runs").json() == []
+    assert b.get(f"/api/runs/{rid}/events", headers={"x-forwarded-email": "ops@example.com"}).status_code == 404
+    records = a.get("/api/audit").json()["records"]
+    assert {r["user"] for r in records} == {a.get("/api/audit").json()["records"][0]["user"]} and cookie not in json.dumps(records)
+    assert b.get("/api/audit").json()["records"] == []
+
+
+def test_demo_cookie_is_private_to_the_server(visitors):
+    r = visitors[0].get("/api/health", headers={"x-forwarded-proto": "https"})
+    assert all(x in r.headers["set-cookie"] for x in ("HttpOnly", "SameSite=Lax", "Secure"))
+    assert "set-cookie" not in visitors[0].get("/api/health", headers={"cookie": f"finagent_visitor={'a' * 32}"}).headers
+
+
+@pytest.mark.parametrize("path", ["/api/v1/monitor/pause", "/api/v1/live/start", "/api/monitor/ops/advance", "/api/v1/alerts/x/status"])
+def test_demo_visitors_cannot_change_what_others_see(visitors, path):
+    assert visitors[0].post(path, json={"status": "resolved", "note": "hello"}).status_code == 403
+
+
+def test_a_demo_question_asked_from_an_alert_stays_private(visitors):
+    a, b = visitors
+    rid = ask(a, alert_id="any-alert")[-1]["run_id"]
+    assert b.get(f"/api/runs/{rid}/events").status_code == 404
+
+
+def test_demo_limits_questions_per_address_even_without_the_cookie(visitors, settings):
+    settings(demo_runs_per_minute=2)
+    codes = [TestClient(main.app, headers={"x-forwarded-for": "203.0.113.7"}).post("/api/ask", json={"question": Q}).status_code for _ in range(3)]
+    assert codes.count(200) == 2 and codes[-1] == 429
+    assert TestClient(main.app, headers={"x-forwarded-for": "203.0.113.8"}).post("/api/ask", json={"question": Q}).status_code == 200
+
+
+@pytest.mark.parametrize("bad", [{"data_backend": "databricks", "token_secret": "x"}, {"llm_provider": "anthropic"}])
+def test_a_public_demo_refuses_to_start_with_anything_that_costs_money(settings, bad):
+    settings(auth="demo", llm_provider="standin")
+    SETTINGS.check_production_safety()
+    settings(**bad)
+    with pytest.raises(RuntimeError, match="public demo"):
+        SETTINGS.check_production_safety()
+
+
+def test_a_public_host_refuses_to_start_outside_demo_mode(settings, monkeypatch):
+    monkeypatch.setenv("VERCEL", "1")
+    with pytest.raises(RuntimeError, match="must be demo"):
+        SETTINGS.check_production_safety()
 
 
 # ------------------------------------------------------------------ privacy

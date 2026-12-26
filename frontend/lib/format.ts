@@ -3,7 +3,7 @@ export const money = (minor: number | null | undefined, compact = true) => {
   const v = minor / 100;
   if (compact && Math.abs(v) >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
   if (compact && Math.abs(v) >= 1e4) return `$${(v / 1e3).toFixed(1)}k`;
-  return `$${v.toLocaleString("en-US", { maximumFractionDigits: Math.abs(v) < 100 ? 2 : 0 })}`;
+  return `$${v.toLocaleString("en-US", Math.abs(v) < 100 && !Number.isInteger(v) ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 })}`;
 };
 export const pct = (r: number | null | undefined, d = 1) => (r == null ? "–" : `${(100 * r).toFixed(d)}%`);
 export const bps = (b: number | null | undefined) => (b == null ? "–" : `${b.toFixed(0)} bps`);

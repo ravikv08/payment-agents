@@ -18,7 +18,7 @@ export default function Settlement() {
         right={<Seg value={period} options={[["24h", "24h"], ["7d", "7 days"], ["30d", "30 days"]] as any} onChange={setPeriod} label="Period" />} />
       <Err e={error} />
       {!t ? <Loading h={120} /> : (
-        <div className="kpis">
+        <div className="kpis four">
           <Kpi k={{ key: "b", label: "Settlement batches", unit: "count", value: t.batches, baseline: null, status: "ok" }} />
           <Kpi k={{ key: "o", label: "Funded on time", unit: "ratio", value: t.on_time_rate, baseline: null, status: t.on_time_rate < 0.97 ? "breach" : "ok",
             target: { direction: "min", target_value: 0.97 } }} />
@@ -32,9 +32,9 @@ export default function Settlement() {
           {data && <HBars rows={data.by_rail.map((r: any) => ({ label: RAIL[r.rail] ?? r.rail, value: r.on_time_rate, note: `${num(r.late_batches)} late of ${num(r.batches)}` }))} fmt={(v) => pct(v)} />}
         </Card>
         <Card title="By sponsor bank" sub="Fictional sponsor banks">
-          {data && <table className="t"><thead><tr><th>Sponsor bank</th><th className="n">Batches</th><th className="n">On time</th><th className="n">Breaks</th></tr></thead>
+          {data && <div className="scroll"><table className="t"><thead><tr><th>Sponsor bank</th><th className="n">Batches</th><th className="n">On time</th><th className="n">Breaks</th></tr></thead>
             <tbody>{data.by_sponsor_bank.map((b: any) => <tr key={b.sponsor_bank_id}><td>{b.name}</td><td className="n">{num(b.batches)}</td>
-              <td className="n">{pct(b.on_time_rate)}</td><td className="n">{money(b.break_minor)}</td></tr>)}</tbody></table>}
+              <td className="n">{pct(b.on_time_rate)}</td><td className="n">{money(b.break_minor)}</td></tr>)}</tbody></table></div>}
         </Card>
       </div>
       <div className="sp" />
@@ -45,7 +45,7 @@ export default function Settlement() {
             <tbody>{data.exceptions.map((e: any, i: number) => <tr key={i}><td>{e.settlement_date}</td><td>{e.merchant_name}</td><td>{RAIL[e.rail] ?? e.rail}</td>
               <td className="n">{money(e.expected_minor, false)}</td><td className="n">{money(e.settled_minor, false)}</td>
               <td className="n">{e.break_minor ? <b className="delta-bad">{money(e.break_minor, false)}</b> : "–"}</td>
-              <td className="n">{e.delay_hours != null ? `${e.delay_hours} h` : "–"}</td><td><span className="chip">{e.recon_status}</span></td></tr>)}</tbody></table></div>)}
+              <td className="n">{e.delay_hours != null ? `${e.delay_hours} h` : "–"}</td><td><span className="chip">{(e.recon_status[0].toUpperCase() + e.recon_status.slice(1)).replace(/_/g, " ")}</span></td></tr>)}</tbody></table></div>)}
       </Card>
       <Evidence ids={data?.evidence} />
     </>

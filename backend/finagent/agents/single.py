@@ -13,7 +13,7 @@ import time
 import uuid
 from typing import Any
 
-from finagent.agents.base import Runtime, Task
+from finagent.agents.base import Runtime, Task, evidence_list
 from finagent.agents.orchestrator import _anchor, standin_plan
 from finagent.agents.specialists import TRANSACTION_INTEL
 from finagent.config import SETTINGS
@@ -26,15 +26,6 @@ from finagent.security.audit import get_audit
 from finagent.security.gateway import RunScope, ToolGateway
 from finagent.security.guardrails import check_input, redact
 from finagent.tracing import last_trace_id, span
-
-
-def evidence_list(findings: dict) -> list[dict]:
-    out = []
-    for key, v in findings.items():
-        ev = v.get("_evidence") if isinstance(v, dict) else None
-        if ev:
-            out.append({"tool": key, "query_ids": ev["query_ids"], "window": ev["window"], "tables": ev["tables"]})
-    return out
 
 
 async def run_single(question: str, emitter: Emitter | None = None, user: str = "local-user",
