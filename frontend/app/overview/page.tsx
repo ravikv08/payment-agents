@@ -39,7 +39,7 @@ export default function Overview() {
         {ov.data.kpis.map((k: any) => <Kpi key={k.key} k={k} />)}
       </div> : <Loading h={300} />}
       <div className="note">
-        Health = {period === "24h" ? b?.health_formula : ov.data?.health_formula}. Baseline = average of the previous {ov.data?.baseline_windows ?? "–"} windows of the same length. Targets are demo targets, not commitments.
+        {ov.data && <>Health = {(period === "24h" ? b?.health_formula : null) ?? ov.data.health_formula}. </>}Baseline = average of the previous {ov.data?.baseline_windows ?? "–"} windows of the same length. Targets are demo targets, not commitments.
       </div>
       <div className="sp" />
 
