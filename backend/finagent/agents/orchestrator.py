@@ -41,7 +41,7 @@ from finagent.runtime.tasks import RetryPolicy, TaskStore, public_task, supervis
 from finagent.agents.specialists import SPECIALISTS, WALLET_NAMES
 from finagent.config import SETTINGS
 from finagent.data.store import get_store
-from finagent.errors import BadRequest, without_detail
+from finagent.errors import BadRequest, UserError, without_detail
 from finagent.events import Emitter
 from finagent.quality.checks import data_quality, policy_review
 from finagent.quality.review import RubricScore, confidence, grounding, judge, rubric
@@ -558,7 +558,10 @@ async def run_question(question: str, emitter: Emitter | None = None, user: str 
     if engine not in ("custom", "langgraph"):
         raise ValueError(f"FINAGENT_ORCHESTRATOR must be custom or langgraph, not {engine!r}")
     if engine == "langgraph":
-        from finagent.agents import langgraph_engine as execute
+        try:
+            from finagent.agents import langgraph_engine as execute
+        except ModuleNotFoundError as e:  # an installation from before LangGraph was a normal dependency
+            raise UserError(f"The package {e.name} is not installed. From the repository folder, run: pip install -e \"backend[dev]\"") from e
         thread_id = execute.reopen(link, run_id, user) if link else execute.open_thread(cp, run_id, thread_id, user)
     elif thread_id:
         raise BadRequest("follow-up questions need the langgraph engine")

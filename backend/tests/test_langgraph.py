@@ -12,15 +12,14 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("langgraph")
-
-from finagent.agents import langgraph_engine as lg  # noqa: E402
-from finagent.agents.base import AgentResult  # noqa: E402
-from finagent.agents.orchestrator import follow_up, run_question, standin_plan, with_history  # noqa: E402
-from finagent.agents.specialists import SPECIALISTS  # noqa: E402
-from finagent.events import Emitter  # noqa: E402
-from finagent.runtime import checkpoints as cpmod  # noqa: E402
-from finagent.runtime.tasks import TaskStore  # noqa: E402
+from finagent.agents import langgraph_engine as lg
+from finagent.agents.base import AgentResult
+from finagent.agents.orchestrator import follow_up, run_question, standin_plan, with_history
+from finagent.agents.specialists import SPECIALISTS
+from finagent.errors import UserError
+from finagent.events import Emitter
+from finagent.runtime import checkpoints as cpmod
+from finagent.runtime.tasks import TaskStore
 
 FULL = "Give me a full end-to-end health report for the last 30 days"
 APPLE = "How is Apple Pay fraud over the last 7 days?"
@@ -274,3 +273,11 @@ def test_postgres_store_shares_a_database_without_table_clashes():
     assert ask("and for Google Pay?", thread_id=first["thread_id"])["plan"]["wallet"] == "google_pay"
     out = asyncio.run(run_question(APPLE, engine="custom"))
     assert cpmod.get_checkpoints().latest(out["run_id"])["completed"] == ["fraud"]
+
+
+def test_a_missing_package_gives_an_install_hint(monkeypatch):
+    monkeypatch.setitem(sys.modules, "langgraph.graph", None)
+    monkeypatch.delitem(sys.modules, "finagent.agents.langgraph_engine")
+    monkeypatch.delattr("finagent.agents.langgraph_engine", raising=False)
+    with pytest.raises(UserError, match=r"langgraph.* not installed.*pip install"):
+        asyncio.run(run_question("How is fraud performing?", engine="langgraph"))
