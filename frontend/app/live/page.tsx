@@ -32,35 +32,35 @@ function Controls() {
   }
   const s = st.data;
   return (
-    <Card title="Simulator" sub="Synthetic ingestion: each tick lands a batch in bronze → silver → gold, then the persistent monitor evaluates it"
+    <Card title="Simulator" sub="Synthetic ingestion: each tick lands a batch in bronze, silver and gold, then the persistent monitor evaluates it"
       right={s && <div className="row">
         {s.running ? <button className="btn" onClick={() => call("/api/v1/live/pause")}>Pause</button>
           : <button className="btn primary" onClick={() => call("/api/v1/live/start")}>Start</button>}
         <button className="btn" disabled={s.running} onClick={() => call("/api/v1/live/tick")}>Step one batch</button>
       </div>}>
       {!s ? <Loading h={60} /> : (
-        <div className="stack" style={{ gap: 10 }}>
-          <div className="row small">
-            <span className={"chip " + (s.running ? "live" : "")}><span className={"dot " + (s.running ? "pulse" : "")} />{s.running ? "running" : "paused"}</span>
-            <span className="chip">Simulated time {when(s.sim_now)}</span>
-            <span className="chip">{s.step_minutes} min per batch, every {s.interval_s}s</span>
-            <span className="chip">{s.ticks} batches · {s.txns_ingested?.toLocaleString()} transactions ingested</span>
+        <div className="stack">
+          <div className="row loose small muted">
+            <span className={"chip " + (s.running ? "live" : "")}><span className={"dot " + (s.running ? "pulse" : "")} />{s.running ? "Running" : "Paused"}</span>
+            <span>Simulated time {when(s.sim_now)}</span>
+            <span>{s.step_minutes} min per batch, every {s.interval_s}s</span>
+            <span>{s.ticks} batches, {s.txns_ingested?.toLocaleString()} transactions ingested</span>
           </div>
           <div className="row">
             <select value={type} onChange={(e) => { setType(e.target.value); setTarget(""); }} aria-label="Scenario">
               {SCEN.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-            <input type="text" placeholder={`target (default ${SCEN.find((x) => x[0] === type)?.[2] || "a top-10 client"})`} value={target}
+            <input type="text" placeholder={`Target (default ${SCEN.find((x) => x[0] === type)?.[2] || "a top-10 client"})`} value={target}
               onChange={(e) => setTarget(e.target.value)} style={{ width: 230 }} aria-label="Target" />
             <select value={hours} onChange={(e) => setHours(e.target.value)} aria-label="Duration">
-              {["1", "3", "6", "12"].map((h) => <option key={h} value={h}>{h} sim hours</option>)}</select>
+              {["1", "3", "6", "12"].map((h) => <option key={h} value={h}>{h} simulated hours</option>)}</select>
             <button className="btn primary" onClick={() => call("/api/v1/live/scenario", { type, target: target || null, hours: Number(hours) })}>Inject incident</button>
           </div>
           {err && <div className="err">{err}</div>}
           {s.scenarios?.length > 0 && (
-            <table className="t small"><thead><tr><th>Scenario</th><th>Target</th><th>Window (sim time)</th><th>Effect</th><th>State</th></tr></thead>
+            <div className="scroll"><table className="t small"><thead><tr><th>Scenario</th><th>Target</th><th>Window (sim time)</th><th>Effect</th><th>State</th></tr></thead>
               <tbody>{s.scenarios.map((x: any) => <tr key={x.id}><td>{x.label}</td><td className="mono">{x.target}</td>
-                <td>{when(x.start)} → {when(x.end)}</td><td className="muted">{x.effect}</td>
-                <td>{x.active ? <span className="chip live"><span className="dot pulse" />active</span> : <span className="chip">ended</span>}</td></tr>)}</tbody></table>
+                <td>{when(x.start)} to {when(x.end)}</td><td className="muted">{x.effect}</td>
+                <td>{x.active ? <span className="chip live"><span className="dot pulse" />Active</span> : <span className="chip">Ended</span>}</td></tr>)}</tbody></table></div>
           )}
         </div>
       )}
@@ -83,7 +83,7 @@ export default function Live() {
       <div className="sp" />
       <Err e={error} />
       <div className="grid g2">
-        <Card title="Approval by processor" sub="Hourly · hours with fewer than 3 transactions are left blank">
+        <Card title="Approval by processor" sub="Hourly. Hours with fewer than 3 transactions are left blank">
           {data ? <LineChart xFmt={xf} fmt={(v) => pct(v, 0)} yMax={1} series={Object.keys(byP).sort().map((p) => ({ key: p, slot: PROCESSOR_SLOT[p] ?? 6,
             name: data.processor_names?.[p]?.replace("Processor ", "") ?? p, points: byP[p].map((r: any) => ({ t: r.hour, v: r.txns >= 3 ? r.approval_rate : null })) }))} /> : <Loading h={220} />}
         </Card>
@@ -97,9 +97,9 @@ export default function Live() {
         {events.length === 0 ? <div className="muted small">No batches received in this session yet.</div> : (
           <div className="feed">{events.map((e: any, i: number) => (
             <div key={i} className="ev"><span className="mono faint">{e.window?.[1]?.slice(5, 16).replace("T", " ")}</span>
-              <span>{e.txns} txns · approval {pct(e.approval_rate)} · {e.write_ms} ms
-                {e.active_scenarios?.length > 0 && <span className="faint"> · scenario {e.active_scenarios.join(", ")}</span>}
-                {e.new_alerts?.length > 0 && <b className="delta-bad"> · {e.new_alerts.length} new alert(s): {e.new_alerts.map((a: any) => a.rule.replace(/_/g, " ") + " " + a.entity).join(", ")}</b>}
+              <span>{e.txns} txns, approval {pct(e.approval_rate)}, written in {e.write_ms} ms
+                {e.active_scenarios?.length > 0 && <span className="faint">, scenario {e.active_scenarios.join(", ")}</span>}
+                {e.new_alerts?.length > 0 && <b className="delta-bad">, {e.new_alerts.length} new alert(s): {e.new_alerts.map((a: any) => a.rule.replace(/_/g, " ") + " " + a.entity).join(", ")}</b>}
               </span></div>))}</div>
         )}
       </Card>

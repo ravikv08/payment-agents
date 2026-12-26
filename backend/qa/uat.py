@@ -39,6 +39,15 @@ def answer(page: Page):
     return page.locator("main")
 
 
+def has_sources(page: Page) -> None:
+    """The answer itself shows real query ids and the period; words elsewhere on the page do not count."""
+    answer(page)
+    sources = page.locator("details.sources")
+    expect(sources.locator("summary")).to_contain_text(re.compile(r"\d{4}-\d\d-\d\d"))
+    sources.locator("summary").click()
+    expect(sources.locator("td.mono").first).to_have_text(re.compile(r"^q_[0-9a-f]{12}"))
+
+
 @check("Every page opens without errors and says the data is synthetic")
 def pages(page: Page) -> None:
     for path in PAGES:
@@ -59,7 +68,7 @@ def overview(page: Page) -> None:
 @check("One question gets an answer with its time window and query ids")
 def single(page: Page) -> None:
     ask(page, "Single agent", "Show transaction volume and top merchants")
-    expect(answer(page)).to_contain_text(re.compile(r"q_[0-9a-f]{6,}|query", re.I))
+    has_sources(page)
 
 
 @check("A full report uses several specialists and passes the quality checks")
@@ -68,6 +77,7 @@ def multi(page: Page) -> None:
     main = answer(page)
     for name in ("transactions", "fraud", "chargeback", "settlement"):
         expect(main).to_contain_text(re.compile(name, re.I))
+    has_sources(page)
 
 
 @check("The investigator finds the processor outage planted on 14 December")

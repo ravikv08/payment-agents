@@ -1,18 +1,20 @@
 "use client";
 import { useMemo, useState } from "react";
 import { useApi } from "@/lib/api";
-import { Card, PageHead, Seg } from "@/components/ui";
+import { Card, Loading, PageHead, Seg } from "@/components/ui";
+import { Icon, IconName } from "@/components/icons";
 import { AgentRun, RunRequest } from "@/components/AgentRun";
-import { Inspector, Model, TreeCanvas } from "@/components/AgentTree";
+import { Model, TreeCanvas } from "@/components/AgentTree";
 
 type P = "single" | "orchestrator" | "investigator" | "monitor";
-const PATTERNS = [["orchestrator", "Multi-agent orchestrator"], ["single", "Single agent"], ["investigator", "Recursive investigator"],
-  ["monitor", "Persistent monitor"]] as any;
+const PATTERNS: [P, string][] = [["orchestrator", "Multi-agent orchestrator"], ["single", "Single agent"], ["investigator", "Recursive investigator"],
+  ["monitor", "Persistent monitor"]];
+const LABEL = Object.fromEntries(PATTERNS) as Record<string, string>;
 const HELP: Record<P, string> = {
-  orchestrator: "The orchestrator routes to the minimum set of specialists (transactions, fraud, disputes, settlement, compliance, network & processor, revenue, knowledge graph), runs independent ones in parallel behind a data-quality gate, then a report, rubric, policy review and independent judge. Agents it does not need are shown as skipped, with the reason.",
-  single: "One agent with typed read-only tools. Fast and cheap; best for a focused transactions question.",
-  investigator: "Drills into an anomaly level by level (processor, issuer, wallet…), testing and rejecting hypotheses within a depth and tool-call budget. The hypothesis tree grows as it tests.",
-  monitor: "A long-running agent: an hourly cursor evaluates rule sets on each completed window, de-duplicates alerts into episodes and escalates high-severity ones to the recursive investigator. Built from the monitor's persisted state.",
+  orchestrator: "Picks only the specialists a question needs and runs them in parallel behind a data-quality gate. A report, a grounding rubric, a policy review and an independent judge follow. Agents it did not call are shown with the reason.",
+  single: "One agent with typed, read-only tools. Fast and cheap, and best for a focused question about transactions.",
+  investigator: "Drills into an anomaly level by level (processor, issuer, wallet), testing and rejecting hypotheses within a depth and tool-call budget. The hypothesis tree grows as it tests.",
+  monitor: "A long-running agent. An hourly cursor evaluates rules on each completed window, groups alerts into episodes and escalates serious ones to the recursive investigator. Drawn from its saved state.",
 };
 const EXAMPLES: Record<string, string[]> = {
   orchestrator: ["Give me a full end-to-end Apple Wallet health report for the last 7 days", "Full business health report for the last 30 days",
@@ -41,7 +43,7 @@ function monitorModel(d: any): Model {
   (d.alerts ?? []).forEach((a: any) => (byRule[a.rule] ??= []).push(a));
   Object.entries(byRule).forEach(([rule, as]) => {
     const open = as.filter((a) => !["resolved", "mitigated"].includes(a.status)).length;
-    add("r:" + rule, rule.replace(/_/g, " "), "alert", [daily.has(rule) ? "daily" : "hourly"], open ? "needs_review" : "done",
+    add("r:" + rule, rule[0].toUpperCase() + rule.slice(1).replace(/_/g, " "), "alert", [daily.has(rule) ? "daily" : "hourly"], open ? "needs_review" : "done",
       `${as.length} alert episode(s), ${open} open: ` + as.map((a) => `${a.entity} (${a.occurrences}×, ${a.status})`).join("; "));
     as.filter((a) => a.investigation_run_id).forEach((a) => add("e:" + a.dedup_key, `Escalated: ${a.entity === "all" ? "Portfolio" : a.entity}`, "recursive", ["r:" + rule], "done",
       `recursive investigator run ${a.investigation_run_id} (replay it from Recent runs)`));
@@ -53,13 +55,8 @@ function MonitorTree() {
   const mon = useApi<any>("/api/v1/monitor");
   const [sel, setSel] = useState<string | null>(null);
   const model = useMemo(() => (mon.data ? monitorModel(mon.data) : null), [mon.data]);
-  if (!model) return <div className="small faint">{mon.error ?? "Loading monitor state…"}</div>;
-  return (
-    <div className="tree-grid">
-      <TreeCanvas model={model} selected={sel} onSelect={setSel} />
-      <div className="inspector card"><Inspector model={model} id={sel} /></div>
-    </div>
-  );
+  if (!model) return mon.error ? <div className="err" role="alert">{mon.error}</div> : <Loading h={320} />;
+  return <TreeCanvas model={model} selected={sel} onSelect={setSel} />;
 }
 
 export default function Studio() {
@@ -83,37 +80,43 @@ export default function Studio() {
   const done = (f: any) => { runs.reload(); setThread((t) => (f.engine === "langgraph" ? f.thread_id : t)); };
   return (
     <>
-      <PageHead title="Agent Studio" sub="Ask a question and watch the real execution tree: which agents the orchestrator chose and why the others were skipped, their dependencies, governed tool calls, query ids, quality gates and the grounded summary. Replay any recorded run." />
-      <Card>
-        <div className="stack" style={{ gap: 10 }}>
-          <div className="row"><Seg value={pattern} options={PATTERNS} onChange={(p: P) => { setPattern(p); }} label="Pattern" />
-            {pattern !== "monitor" && <label className="small muted row"><input type="checkbox" checked={slow} onChange={(e) => setSlow(e.target.checked)} /> slow motion (server paces events)</label>}</div>
-          <div className="small faint">{HELP[pattern]}</div>
-          {pattern === "orchestrator" && <div className="row small muted">
-            <Seg value={eng} options={[["custom", "Built-in engine"], ["langgraph", "LangGraph"]] as any} onChange={setEngine} label="Engine" />
-            {eng === "langgraph" ? "Same agents and checks. Remembers your earlier questions, so you can ask a follow-up." : "The default. Each question stands alone."}</div>}
-          {pattern !== "monitor" && <>
-            <textarea rows={2} value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. Give me a full end-to-end Apple Wallet health report for the last 7 days"
-              onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) go(); }} />
-            <div className="row"><button className="btn primary" onClick={() => go()}>Run</button>
-              {(EXAMPLES[pattern] ?? []).map((x) => <button key={x} className="btn sm ghost" onClick={() => { setQ(x); go(x); }}>{x}</button>)}</div>
-          </>}
+      <PageHead title="Agent Studio" sub="Ask about payments and watch the agents work: who was called, what they queried, how the answer was checked." />
+      <div className="patterns" role="group" aria-label="Agent pattern">
+        {PATTERNS.map(([p, l]) => <button key={p} type="button" aria-pressed={pattern === p} className={pattern === p ? "on" : ""} onClick={() => setPattern(p)}>
+          <Icon name={p as IconName} size={26} />{l}</button>)}
+      </div>
+      <p className="about">{HELP[pattern]}</p>
+      {pattern !== "monitor" && <>
+        <div className="composer">
+          <textarea rows={2} value={q} maxLength={2000} aria-label="Question" onChange={(e) => setQ(e.target.value)} placeholder="Give me a full end-to-end Apple Wallet health report for the last 7 days"
+            onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) go(); }} />
+          <div className="bar">
+            {pattern === "orchestrator" && <Seg value={eng} options={[["custom", "Built-in engine"], ["langgraph", "LangGraph"]] as any} onChange={setEngine} label="Engine" />}
+            <label className="check" title="The server paces the events so each step can be followed"><input type="checkbox" checked={slow} onChange={(e) => setSlow(e.target.checked)} />Slow motion</label>
+            {pattern === "orchestrator" && <span className="small faint">{eng === "langgraph" ? "Same agents and checks. Remembers earlier questions, so you can follow up." : "Each question stands alone."}</span>}
+            <span className="grow" />
+            <button className="btn primary" title="Ctrl or Cmd + Enter" onClick={() => go()}>Run</button>
+          </div>
         </div>
-      </Card>
+        <div className="asks">{(EXAMPLES[pattern] ?? []).map((x) => <button key={x} type="button" onClick={() => { setQ(x); go(x); }}>{x}</button>)}</div>
+      </>}
       <div className="sp" />
-      {pattern === "monitor" ? <Card title="Persistent monitor" sub="Built from the monitor's checkpointed state and alert episodes (not a simulation of its loop)"><MonitorTree /></Card>
-        : (req || replay) && <Card title={replay ? "Recorded run" : "Run"}><AgentRun key={replay ?? "live"} req={replay ? null : req} replayRunId={replay} onDone={done} />
-          {thread && !replay && <div className="stack" style={{ marginTop: 12, gap: 6 }}>
+      {pattern === "monitor" ? <Card title="Persistent monitor" sub="Built from the monitor's checkpointed state and alert episodes, not a simulation of its loop"><MonitorTree /></Card>
+        : (req || replay) && <Card title={replay ? "Recorded run" : undefined}><AgentRun key={replay ?? "live"} req={replay ? null : req} replayRunId={replay} onDone={done} />
+          {thread && !replay && <div className="stack" style={{ marginTop: 22, gap: 8 }}>
             <label className="small muted" htmlFor="follow">Ask a follow-up. Only the topic, period and wallet carry over; every figure is looked up again.</label>
-            <div className="row"><input id="follow" type="text" maxLength={2000} style={{ flex: 1 }} value={next} onChange={(e) => setNext(e.target.value)} placeholder="And for Google Pay?"
+            <div className="ask-bar"><input id="follow" type="text" maxLength={2000} value={next} onChange={(e) => setNext(e.target.value)} placeholder="And for Google Pay?"
               onKeyDown={(e) => { if (e.key === "Enter") go(next, "orchestrator", thread); }} />
-              <button className="btn" onClick={() => go(next, "orchestrator", thread)}>Ask</button></div></div>}</Card>}
-      <div className="sp" />
+              <button className="btn primary" onClick={() => go(next, "orchestrator", thread)}>Ask</button></div></div>}</Card>}
+      {(pattern === "monitor" || req || replay) && <div className="sp" />}
       <Card title="Recent runs" sub="Durable run records. Replay re-renders the recorded event log; nothing is re-executed.">
-        <table className="t small"><thead><tr><th>Run</th><th>Pattern</th><th>Question</th><th>Status</th><th /></tr></thead>
-          <tbody>{(runs.data ?? []).map((r: any) => <tr key={r.run_id}><td className="mono">{r.run_id}</td><td>{r.pattern}</td>
-            <td className="muted">{String(r.question ?? "").slice(0, 100)}</td><td><span className="chip">{r.status}</span></td>
-            <td><button className="btn sm" onClick={() => { if (pattern === "monitor") setPattern("orchestrator"); setReq(null); setReplay(r.run_id); }}>Replay</button></td></tr>)}</tbody></table>
+        {runs.data?.length === 0 && <div className="muted">No runs yet. Ask a question above, or pick one of the examples.</div>}
+        {!!runs.data?.length && <div className="scroll"><table className="t"><thead><tr><th>Question</th><th>Pattern</th><th>Status</th><th>Run</th><th /></tr></thead>
+          <tbody>{runs.data.map((r: any) => <tr key={r.run_id}><td className="t1" style={{ minWidth: 220 }}>{String(r.question ?? "").slice(0, 100)}</td>
+            <td className="muted" style={{ whiteSpace: "nowrap" }}>{LABEL[r.pattern] ?? r.pattern}</td>
+            <td><span className={`pill ${r.status === "completed" ? "done" : r.status === "failed" ? "failed" : r.status === "running" ? "running" : ""}`}>{r.status[0].toUpperCase() + r.status.slice(1).replace(/_/g, " ")}</span></td>
+            <td className="mono faint">{r.run_id}</td>
+            <td className="n"><button className="btn sm" onClick={() => { if (pattern === "monitor") setPattern("orchestrator"); setReq(null); setReplay(r.run_id); }}>Replay</button></td></tr>)}</tbody></table></div>}
       </Card>
     </>
   );

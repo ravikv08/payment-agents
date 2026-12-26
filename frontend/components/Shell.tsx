@@ -5,25 +5,29 @@ import { useContext, useEffect, useState } from "react";
 import { LiveContext, LiveProvider } from "./LiveProvider";
 import { useApi } from "@/lib/api";
 import { when } from "@/lib/format";
+import { Icon, IconName, Mark } from "./icons";
 
-const NAV: [string, string, string?][] = [
-  ["Overview", ""],
-  ["/", "Executive Overview"],
-  ["/live/", "Live Payment Health"],
-  ["/alerts/", "Alerts & Incidents", "alerts"],
-  ["Intelligence", ""],
-  ["/networks/", "Payment Networks"],
-  ["/merchants/", "Merchant Intelligence"],
-  ["/fraud/", "Fraud & Risk"],
-  ["/settlement/", "Settlement & Recon"],
-  ["Agents", ""],
-  ["/studio/", "Agent Studio"],
-  ["/monitoring/", "Persistent Monitoring"],
-  ["/data-chat/", "Data Chat (Genie)"],
-  ["/governance/", "Evaluations & Governance"],
-  ["/market-context/", "Market Context"],
+type Link_ = { href: string; label: string; icon: IconName; badge?: boolean };
+const NAV: [string, Link_[]][] = [
+  ["Agents", [
+    { href: "/studio/", label: "Agent Studio", icon: "studio" },
+    { href: "/monitoring/", label: "Persistent Monitoring", icon: "monitoring" },
+    { href: "/data-chat/", label: "Data Chat (Genie)", icon: "chat" }]],
+  ["Operations", [
+    { href: "/", label: "Executive Overview", icon: "overview" },
+    { href: "/live/", label: "Live Payment Health", icon: "live" },
+    { href: "/alerts/", label: "Alerts & Incidents", icon: "alerts", badge: true }]],
+  ["Intelligence", [
+    { href: "/networks/", label: "Payment Networks", icon: "networks" },
+    { href: "/merchants/", label: "Merchant Intelligence", icon: "merchants" },
+    { href: "/fraud/", label: "Fraud & Risk", icon: "fraud" },
+    { href: "/settlement/", label: "Settlement & Recon", icon: "settlement" }]],
+  ["Trust", [
+    { href: "/governance/", label: "Evaluations & Governance", icon: "governance" },
+    { href: "/market-context/", label: "Market Context", icon: "context" }]],
 ];
 
+const THEMES: [string, IconName, string][] = [["light", "sun", "Light theme"], ["system", "system", "Match system theme"], ["dark", "moon", "Dark theme"]];
 function ThemeToggle() {
   const [t, setT] = useState<string>("system");
   useEffect(() => { setT(localStorage.getItem("theme") || "system"); }, []);
@@ -33,72 +37,89 @@ function ThemeToggle() {
     else { localStorage.setItem("theme", v); document.documentElement.setAttribute("data-theme", v); }
   };
   return (
-    <div className="seg" role="group" aria-label="Theme">
-      {["light", "system", "dark"].map((v) => (
-        <button key={v} className={t === v ? "on" : ""} onClick={() => set(v)}>{v[0].toUpperCase() + v.slice(1)}</button>
+    <div className="seg icons" role="group" aria-label="Theme">
+      {THEMES.map(([v, icon, label]) => (
+        <button key={v} type="button" title={label} aria-label={label} aria-pressed={t === v} className={t === v ? "on" : ""} onClick={() => set(v)}><Icon name={icon} /></button>
       ))}
     </div>
   );
 }
 
-function TopBar() {
+/** What this instance runs on. Shown on every page, because a stand-in must never look like a live integration. */
+function Runtime({ system }: { system: any }) {
+  return <>{system.llm === "standin" ? "Deterministic stand-in, no Claude calls" : `Model: ${system.llm}`}, {system.data_backend === "local" ? "local DuckDB" : "Databricks SQL"}</>;
+}
+
+function TopBar({ open, onMenu }: { open: boolean; onMenu: () => void }) {
   const { system } = useContext(LiveContext);
   const live = system?.mode === "live-simulated";
   const running = live && system?.live?.running;
   return (
-    <div className="top">
-      <span className="chip sim" title="Every merchant, processor and bank is fictional; every number is generated.">
-        Synthetic data · demo client
-      </span>
+    <header className="top">
+      <button type="button" className="btn icon sm menu-btn" aria-label="Menu" aria-expanded={open} aria-controls="nav" onClick={onMenu}><Icon name="menu" /></button>
+      <span className="chip sim" title="Every merchant, processor and bank is fictional; every number is generated.">Synthetic data, demo client</span>
       {system && (
-        <span className={"chip " + (running ? "live" : "")} title={live ? "Simulated ingestion: batches land on a timer" : "Batch mode: static dataset"}>
+        <span className="top-item wide" title={live ? "Simulated ingestion: batches land on a timer" : "Batch mode: static dataset"}>
           <span className={"dot " + (running ? "pulse" : "")} />
-          {live ? (running ? "Simulated live feed" : "Simulated feed paused") : "Batch snapshot"}
-          <span className="faint">· data to {when(live ? system.live?.sim_now : system.as_of)}</span>
+          {live ? (running ? "Simulated live feed" : "Simulated feed paused") : "Batch snapshot"} to {when(live ? system.live?.sim_now : system.as_of)}
         </span>
       )}
-      {system && (
-        <span className="chip" title="Model and warehouse in use">
-          {system.llm === "standin" ? "Deterministic stand-in (no Claude calls)" : `LLM: ${system.llm}`} · {system.data_backend === "local" ? "Local DuckDB" : "Databricks SQL"}
-        </span>
-      )}
+      {system && <span className="top-item wide" title="Model and warehouse in use"><Runtime system={system} /></span>}
       <span className="grow" />
       <ThemeToggle />
-    </div>
+    </header>
   );
 }
 
-function Nav() {
+function Nav({ open }: { open: boolean }) {
   const path = usePathname() || "/";
+  const { system } = useContext(LiveContext);
   const { data } = useApi<any>("/api/v1/alerts", 30000);
   const active = data?.alerts?.filter((a: any) => a.active && a.status !== "resolved").length ?? 0;
   return (
-    <nav className="side">
-      <Link href="/" className="brand">
-        <span className="brand-mark">F</span>
-        <span>FinAgent<small>Payment Intelligence</small></span>
-      </Link>
+    <nav className={"side" + (open ? " open" : "")} id="nav" aria-label="Main">
+      <Link href="/" className="brand"><Mark />FinAgent</Link>
       <div className="nav">
-        {NAV.map(([href, label, badge]) =>
-          label === "" ? <div className="sec" key={href}>{href}</div> : (
-            <Link key={href} href={href} className={path === href || (href !== "/" && path.startsWith(href)) ? "on" : ""}>
-              {label}
-              {badge === "alerts" && active > 0 && <span className="badge" aria-label={`${active} active alerts`}>{active}</span>}
-            </Link>
-          ))}
+        {NAV.map(([sec, links]) => (
+          <div key={sec}>
+            <div className="sec">{sec}</div>
+            {links.map(({ href, label, icon, badge }) => {
+              const on = path === href || (href !== "/" && path.startsWith(href.slice(0, -1)));
+              return (
+                <Link key={href} href={href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>
+                  <Icon name={icon} />{label}
+                  {badge && active > 0 && <span className="badge" aria-label={`${active} active alerts`}>{active}</span>}
+                </Link>
+              );
+            })}
+          </div>
+        ))}
       </div>
-      <div className="side-foot">Hypothetical demo. Not affiliated with any payment company. No real card or personal data.</div>
+      <div className="side-foot">
+        {system && <p className="menu-only"><Runtime system={system} /></p>}
+        Hypothetical demo, not affiliated with any payment company. No real card or personal data.
+      </div>
     </nav>
   );
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const path = usePathname();
+  useEffect(() => setOpen(false), [path]);
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [open]);
   return (
     <LiveProvider>
       <div className="shell">
-        <Nav />
+        <Nav open={open} />
+        <button type="button" className={"scrim" + (open ? " open" : "")} aria-label="Close menu" onClick={() => setOpen(false)} />
         <div className="main">
-          <TopBar />
+          <TopBar open={open} onMenu={() => setOpen((o) => !o)} />
           <main className="content">{children}</main>
         </div>
       </div>
