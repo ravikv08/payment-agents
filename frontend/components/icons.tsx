@@ -20,6 +20,7 @@ const PATHS = {
   chevron: "M4 6l4 4 4-4",
   restart: "M3 3v10M13 3.5v9L5.5 8z",
   up: "M8 13V3M4 7l4-4 4 4",
+  check: "M3 8.5l3.2 3.2L13 4.8",
   arrow: "M3 8h10M9 4l4 4-4 4",
   // the four agent patterns, drawn as what they do
   orchestrator: "M8 1.8a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8M8 4.6v2.2M2.9 9.2V6.8h10.2v2.4M8 6.8v2.4M2.9 9.2a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8M8 9.2A1.4 1.4 0 1 0 8 12a1.4 1.4 0 0 0 0-2.8M13.1 9.2a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8",
@@ -41,8 +42,8 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
 export function Mark({ size = 26 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-      <rect width="32" height="32" rx="7" fill="#0a1328" />
-      <path d="M8 16h5m0 0c4 0 3-7 8-7m-8 7h8m-8 0c4 0 3 7 8 7" fill="none" stroke="#92a6ff" strokeWidth="2.2" strokeLinecap="round" />
+      <rect width="32" height="32" rx="7" fill="#0d1738" />
+      <path d="M8 16h5m0 0c4 0 3-7 8-7m-8 7h8m-8 0c4 0 3 7 8 7" fill="none" stroke="#a79bff" strokeWidth="2.2" strokeLinecap="round" />
       <circle cx="7.5" cy="16" r="2.6" fill="#fff" /><circle cx="23" cy="9" r="2.4" fill="#fff" /><circle cx="23" cy="16" r="2.4" fill="#4fd08a" /><circle cx="23" cy="23" r="2.4" fill="#fff" />
     </svg>
   );

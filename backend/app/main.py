@@ -197,6 +197,8 @@ def _stream(em: Emitter, who: str, pattern: str, work: Callable[[], Awaitable[ob
 
 @app.post("/api/ask")
 async def ask(body: Ask, who: User) -> StreamingResponse:
+    if SETTINGS.auth == "demo":  # a visitor's question must not appear on an alert that everyone sees, and pacing holds a slot
+        body = body.model_copy(update={"alert_id": None, "slow_motion": min(body.slow_motion, 1.0)})
     em = Emitter(uuid.uuid4().hex[:12], body.slow_motion, persist=True)
 
     async def work() -> None:

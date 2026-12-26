@@ -54,11 +54,16 @@ class Settings:
 
     # Who the user is. local = one fixed user, identity headers ignored. proxy = the signed-in user from the platform's
     # X-Forwarded-Email header; safe only where every request passes through that proxy (Databricks Apps).
+    # demo = a public link: every browser is its own anonymous visitor, nobody is an operator, and only synthetic data and
+    # the stand-in are allowed.
     auth: str = field(default_factory=lambda: _env("FINAGENT_AUTH", "local"))
     operators: str = field(default_factory=lambda: _env("FINAGENT_OPERATORS"))  # comma-separated emails; proxy mode only
     # ---- capacity ---------------------------------------------------------
     max_runs: int = field(default_factory=lambda: int(_env("FINAGENT_MAX_RUNS", "16")))  # agent runs at once, per server process
     max_runs_per_user: int = field(default_factory=lambda: int(_env("FINAGENT_MAX_RUNS_PER_USER", "4")))
+    # public demo only, per visitor address and per server process
+    demo_runs_per_minute: int = field(default_factory=lambda: int(_env("FINAGENT_DEMO_RUNS_PER_MINUTE", "10")))
+    demo_requests_per_minute: int = field(default_factory=lambda: int(_env("FINAGENT_DEMO_REQUESTS_PER_MINUTE", "300")))
     run_timeout_s: float = field(default_factory=lambda: float(_env("FINAGENT_RUN_TIMEOUT_S", "300")))
 
     # ---- observability ----------------------------------------------------
@@ -83,8 +88,13 @@ class Settings:
         """Refuse to start against a real workspace with development secrets."""
         if self.data_backend == "databricks" and self.token_secret == "dev-only-rotate-me":
             raise RuntimeError("FINAGENT_TOKEN_SECRET must be set from a secret scope when FINAGENT_DATA_BACKEND=databricks")
-        if self.auth not in ("local", "proxy"):
-            raise RuntimeError(f"FINAGENT_AUTH must be local or proxy, not {self.auth!r}")
+        if self.auth not in ("local", "proxy", "demo"):
+            raise RuntimeError(f"FINAGENT_AUTH must be local, proxy or demo, not {self.auth!r}")
+        if os.environ.get("VERCEL") and self.auth != "demo":
+            raise RuntimeError("FINAGENT_AUTH must be demo on a public host, or every visitor would be an operator")
+        if self.auth == "demo" and (self.data_backend != "local" or self.resolved_llm != "standin" or _env("FINAGENT_GENIE_SPACE_ID")):
+            raise RuntimeError("A public demo runs on local synthetic data and the stand-in only: strangers must not reach a "
+                               "warehouse, a Genie space or a billed model")
         if os.environ.get("DATABRICKS_APP_NAME") and self.auth != "proxy":
             raise RuntimeError("FINAGENT_AUTH must be proxy on Databricks Apps, or every visitor would share one identity")
 

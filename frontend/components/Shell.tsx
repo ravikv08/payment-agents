@@ -14,7 +14,7 @@ const NAV: [string, Link_[]][] = [
     { href: "/monitoring/", label: "Persistent Monitoring", icon: "monitoring" },
     { href: "/data-chat/", label: "Data Chat (Genie)", icon: "chat" }]],
   ["Operations", [
-    { href: "/", label: "Executive Overview", icon: "overview" },
+    { href: "/overview/", label: "Executive Overview", icon: "overview" },
     { href: "/live/", label: "Live Payment Health", icon: "live" },
     { href: "/alerts/", label: "Alerts & Incidents", icon: "alerts", badge: true }]],
   ["Intelligence", [
@@ -28,7 +28,7 @@ const NAV: [string, Link_[]][] = [
 ];
 
 const THEMES: [string, IconName, string][] = [["light", "sun", "Light theme"], ["system", "system", "Match system theme"], ["dark", "moon", "Dark theme"]];
-function ThemeToggle() {
+export function ThemeToggle() {
   const [t, setT] = useState<string>("system");
   useEffect(() => { setT(localStorage.getItem("theme") || "system"); }, []);
   const set = (v: string) => {
@@ -46,7 +46,7 @@ function ThemeToggle() {
 }
 
 /** What this instance runs on. Shown on every page, because a stand-in must never look like a live integration. */
-function Runtime({ system }: { system: any }) {
+export function Runtime({ system }: { system: any }) {
   return <>{system.llm === "standin" ? "Deterministic stand-in, no Claude calls" : `Model: ${system.llm}`}, {system.data_backend === "local" ? "local DuckDB" : "Databricks SQL"}</>;
 }
 
@@ -84,7 +84,7 @@ function Nav({ open }: { open: boolean }) {
           <div key={sec}>
             <div className="sec">{sec}</div>
             {links.map(({ href, label, icon, badge }) => {
-              const on = path === href || (href !== "/" && path.startsWith(href.slice(0, -1)));
+              const on = path.startsWith(href.slice(0, -1));
               return (
                 <Link key={href} href={href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>
                   <Icon name={icon} />{label}
@@ -113,6 +113,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [open]);
+  if (path === "/") return <LiveProvider>{children}</LiveProvider>;  // the front page has its own frame
   return (
     <LiveProvider>
       <div className="shell">

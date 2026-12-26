@@ -77,6 +77,9 @@ Then open http://localhost:8000. The image generates the synthetic data at build
 Run history and the audit log live in the `finagent-data` volume (`docker compose down -v` resets them).
 Behind a corporate proxy with its own CA: `docker build --secret id=extra_ca,src=/path/to/ca.pem -t finagent-intelligence:local .`
 
+### As a public link
+[docs/PUBLIC_DEMO.md](docs/PUBLIC_DEMO.md): a keyless copy for Vercel, with synthetic data, separate visitors and request limits.
+
 ## Repository layout
 
 ```

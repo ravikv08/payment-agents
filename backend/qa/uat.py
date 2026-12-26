@@ -16,7 +16,7 @@ from playwright.sync_api import Page, expect, sync_playwright
 from qa.server import Server
 
 OUT = Path(__file__).parent / "out" / "uat"
-PAGES = ("", "live", "alerts", "networks", "merchants", "fraud", "settlement", "studio", "monitoring", "governance", "data-chat",
+PAGES = ("", "overview", "live", "alerts", "networks", "merchants", "fraud", "settlement", "studio", "monitoring", "governance", "data-chat",
          "market-context")
 CHECKS: list[tuple[str, Callable[[Page], None]]] = []
 expect.set_options(timeout=20_000)
@@ -60,9 +60,16 @@ def pages(page: Page) -> None:
 
 @check("A manager sees today's state and the top risks on the first page")
 def overview(page: Page) -> None:
-    page.goto("/")
+    page.goto("/overview/")
     expect(page.locator(".kpis > *").first).to_be_visible()
     expect(page.locator("a.item").first).to_contain_text("impact")
+
+
+@check("A visitor starts an investigation from the front page with one click")
+def front(page: Page) -> None:
+    page.goto("/")
+    page.get_by_role("link", name="Watch an investigation").click()
+    expect(answer(page)).to_contain_text("INC-2041")
 
 
 @check("One question gets an answer with its time window and query ids")
@@ -106,7 +113,7 @@ def refused(page: Page) -> None:
 
 @check("An alert shows impact, owner and a recommendation that a person must approve")
 def alert(page: Page) -> None:
-    page.goto("/")
+    page.goto("/overview/")
     page.locator("a.item").first.click()
     for text in ("Estimated impact", "Root cause", "A person approves and executes it"):
         expect(page.get_by_text(re.compile(text)).first).to_be_visible()

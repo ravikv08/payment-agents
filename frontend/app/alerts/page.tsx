@@ -1,8 +1,9 @@
 "use client";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useContext, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { NO_ALERTS, getJSON, postJSON, useApi } from "@/lib/api";
 import { money, num, when } from "@/lib/format";
+import { LiveContext } from "@/components/LiveProvider";
 import { Icon } from "@/components/icons";
 import { Card, Err, Fact, Loading, PageHead, Seg, Sev } from "@/components/ui";
 import { AgentRun, RunRequest } from "@/components/AgentRun";
@@ -18,6 +19,7 @@ function AlertDetail({ a, onChange }: { a: any; onChange: () => void }) {
   const [run, setRun] = useState<RunRequest | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const demo = useContext(LiveContext).system?.demo;
   const setStatus = async (s: string) => {
     setBusy(true); setErr(null);
     try { await postJSON(`/api/v1/alerts/${encodeURIComponent(a.id)}/status`, { status: s }); onChange(); }
@@ -25,7 +27,7 @@ function AlertDetail({ a, onChange }: { a: any; onChange: () => void }) {
   };
   const launch = async (mode: string) => {
     const r = await getJSON(`/api/v1/alerts/${encodeURIComponent(a.id)}/investigation?mode=${mode}`);
-    if (a.status === "new") await postJSON(`/api/v1/alerts/${encodeURIComponent(a.id)}/status`, { status: "investigating", note: "investigation launched" }).catch(() => null);
+    if (a.status === "new" && !demo) await postJSON(`/api/v1/alerts/${encodeURIComponent(a.id)}/status`, { status: "investigating", note: "investigation launched" }).catch(() => null);
     setRun({ question: r.question, pattern: r.pattern, alert_id: a.id });
   };
   const imp = a.impact;
@@ -54,8 +56,8 @@ function AlertDetail({ a, onChange }: { a: any; onChange: () => void }) {
         </div>
       )}
       <div className="row">
-        <span className="small faint">Move to</span>
-        {STATUS_NEXT[a.status]?.map(([s, l]) => <button key={s} className="btn sm" disabled={busy} onClick={() => setStatus(s)}>{l}</button>)}
+        <span className="small faint">{demo ? "Status changes are off in the public demo" : "Move to"}</span>
+        {!demo && STATUS_NEXT[a.status]?.map(([s, l]) => <button key={s} className="btn sm" disabled={busy} onClick={() => setStatus(s)}>{l}</button>)}
         <span style={{ flex: 1 }} />
         <span className="small faint">Investigate with</span>
         <button className="btn sm primary" onClick={() => launch("recursive")}>Recursive investigator</button>

@@ -1,0 +1,25 @@
+# The public demo: synthetic data and the deterministic stand-in, no keys (docs/PUBLIC_DEMO.md). Vercel builds this file
+# instead of Dockerfile. The settings are baked in and the app refuses to start on Vercel with any others.
+FROM node:22-slim AS ui
+WORKDIR /src/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN NEXT_TELEMETRY_DISABLED=1 npx next build
+
+FROM python:3.13-slim
+ENV PYTHONUNBUFFERED=1 MLFLOW_DISABLE_TELEMETRY=true FINAGENT_TRACING=0 \
+    FINAGENT_AUTH=demo FINAGENT_LLM=standin FINAGENT_DATA_BACKEND=local FINAGENT_LIVE=0 \
+    FINAGENT_MAX_RUNS=8 FINAGENT_MAX_RUNS_PER_USER=2 FINAGENT_RUN_TIMEOUT_S=60
+WORKDIR /app/backend
+COPY backend/requirements.txt ./
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt
+COPY backend/ ./
+COPY --from=ui /src/frontend/out /app/frontend/out
+# The data (fixed seed) and the monitor's first two weeks are built here, so a cold start only has to open them
+RUN python -m finagent.data.medallion --rows 100000 && python scripts/warm_monitor.py \
+ && useradd --create-home --uid 10001 finagent && chown -R finagent /app/backend/data
+USER finagent
+EXPOSE 80
+# Vercel sends traffic to port 80 unless the project sets PORT
+CMD ["sh", "-c", "exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-80} --timeout-graceful-shutdown 20"]

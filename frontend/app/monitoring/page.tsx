@@ -1,18 +1,21 @@
 "use client";
+import { useContext } from "react";
+import { LiveContext } from "@/components/LiveProvider";
 import { postJSON, useApi } from "@/lib/api";
 import { when } from "@/lib/format";
 import { Card, Err, Fact, Loading, PageHead } from "@/components/ui";
 
 export default function Monitoring() {
   const { data, error, reload } = useApi<any>("/api/v1/monitor", 10000);
+  const { system } = useContext(LiveContext);
   const s = data?.state;
   const toggle = async () => { await postJSON(`/api/v1/monitor/${s?.paused ? "resume" : "pause"}`, {}); reload(); };
   const alerts = [...(data?.alerts ?? [])].sort((a, b) => (a.first_window < b.first_window ? 1 : -1));
   return (
     <>
       <PageHead title="Persistent Monitoring"
-        sub="An always-on agent that evaluates every landed hour against deterministic rules, de-duplicates incidents into one alert per episode, and survives restarts (its cursor is checkpointed after alerts are durable)."
-        right={s && <button className="btn" onClick={toggle}>{s.paused ? "Resume monitor" : "Pause monitor"}</button>} />
+        sub="An always-on agent that checks every hour against fixed rules, raises one alert per incident and picks up where it left off after a restart."
+        right={s && system?.operator && <button className="btn" onClick={toggle}>{s.paused ? "Resume monitor" : "Pause monitor"}</button>} />
       <Err e={error} />
       {!data ? <Loading h={200} /> : (
         <>

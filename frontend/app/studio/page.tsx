@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useApi } from "@/lib/api";
 import { Card, Loading, PageHead, Seg } from "@/components/ui";
 import { Icon, IconName } from "@/components/icons";
@@ -77,6 +77,17 @@ export default function Studio() {
     setReq({ question: question.trim(), pattern: p as any, slow_motion: slow ? 0.6 : 0,
              ...(p === "orchestrator" ? { engine: eng, thread_id } : {}) });
   };
+  // A link from the front page names a question. It runs by itself only on the stand-in: a link must never spend on a model.
+  const linked = useRef(false);
+  useEffect(() => {
+    if (linked.current || !health.data) return;
+    linked.current = true;
+    const u = new URLSearchParams(window.location.search), ask = (u.get("ask") ?? "").slice(0, 2000), p = u.get("pattern") as P;
+    const known = PATTERNS.some(([k]) => k === p) ? p : pattern;
+    setPattern(known); setQ(ask);
+    if (ask && health.data.llm === "standin") go(ask, known);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [health.data]);
   const done = (f: any) => { runs.reload(); setThread((t) => (f.engine === "langgraph" ? f.thread_id : t)); };
   return (
     <>
